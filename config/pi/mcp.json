@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "websearch": {
+      "command": "python3",
+      "args": [
+        "-I",
+        "~/.local/share/qn/websearch_mcp.py"
+      ],
+      "description": "Web search through the local SearXNG: titles, URLs and snippets"
+    },
+    "context7": {
+      "url": "https://mcp.context7.com/mcp",
+      "description": "Current documentation and code examples for libraries, frameworks and tools"
+    },
+    "boost-graph": {
+      "command": "boost",
+      "args": [
+        "graph",
+        "serve",
+        "--mcp"
+      ],
+      "description": "Code intelligence for repositories indexed by BoostGraph (.boostgraph/ at the root)"
+    }
+  }
+}

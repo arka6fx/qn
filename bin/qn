@@ -1,0 +1,98 @@
+#!/bin/zsh
+# qn: a local coding agent in the terminal: a GGUF model on llama.cpp (Metal), driven by Pi or Qwen Code.
+#   qn               coding agent in the current folder (Pi: reads, edits, runs commands, asks first)
+#   qn "task"        do one task and exit (read-only unless -y)
+#   qn -y "task"     do one task, auto-approving edits and commands (the deny list still applies)
+#   qn qwen [...]    the same model in Qwen Code instead of Pi
+#   qn chat          plain chat, no tools        (qn chat "question" answers once)
+# The model server and the web search (SearXNG) run only while qn is open, and stop when it exits.
+# Settings: ~/.config/qn/env (QN_MODEL, QN_CTX, QN_THINK), or the same names in the environment.
+
+[[ -f "$HOME/.config/qn/env" ]] && source "$HOME/.config/qn/env"
+MODEL="${QN_MODEL:-}"
+CTX="${QN_CTX:-65536}"       # keep in step with contextWindowSize in ~/.qwen/settings.json
+THINK="${QN_THINK:-2048}"    # stops the model thinking in circles
+PORT=8791                    # keep in step with baseUrl in ~/.qwen/settings.json
+QWEN="$HOME/.local/share/qn/node_modules/.bin/qwen"
+PI="$HOME/.local/share/qn/pi/node_modules/.bin/pi"
+LOG="$HOME/.local/state/qn/server.log"
+SX_PY="$HOME/.local/share/qn/searxng-venv/bin/python"   # SearXNG, the agent's web search
+SX_CONF="$HOME/.config/qn/searxng.yml"                    # listens on 127.0.0.1:8792
+SX_LOG="$HOME/.local/state/qn/searxng.log"
+
+for bin in llama-cli llama-server; do
+  command -v $bin >/dev/null || { echo "qn: $bin not found (brew install llama.cpp)" >&2; exit 1; }
+done
+[[ -n "$MODEL" ]] || { echo "qn: set QN_MODEL in ~/.config/qn/env to your .gguf file" >&2; exit 1; }
+[[ -f "$MODEL" ]] || { echo "qn: model file not found: $MODEL" >&2; exit 1; }
+[[ "$(head -c 4 "$MODEL")" == GGUF ]] || { echo "qn: not a GGUF file (or still downloading): $MODEL" >&2; exit 1; }
+
+model_args=(
+  -m "$MODEL"
+  -ngl 99                      # all layers on the GPU (Metal)
+  -fa on
+  --jinja                      # the chat template stored in the model file
+  --reasoning-budget "$THINK"
+  --offline                    # the model runtime never touches the network
+)
+
+# ---- qn chat: plain chat, in this process only -------------------------------
+if [[ "$1" == chat ]]; then
+  shift
+  if (( $# )); then
+    exec llama-cli "${model_args[@]}" -c 16384 -lv 1 -st -p "$*"
+  else
+    exec llama-cli "${model_args[@]}" -c 16384 -lv 1
+  fi
+fi
+
+# ---- qn: coding agent --------------------------------------------------------
+if [[ "$1" == -y ]]; then shift; export QN_MODE=yolo; fi
+if [[ "$1" == qwen ]]; then shift; AGENT=("$QWEN"); else AGENT=("$PI"); fi
+[[ -x "${AGENT[1]}" ]] || { echo "qn: agent not found at ${AGENT[1]}" >&2; exit 1; }
+command -v node >/dev/null || { echo "qn: node not found (the agent needs Node 22+)" >&2; exit 1; }
+if pgrep -qf 'llama-(cli|server) .*-m ' ; then
+  echo "qn: the model is already running in another tab. Close that one first (two copies will not fit in memory)." >&2
+  exit 1
+fi
+
+mkdir -p "${LOG:h}"
+# Background services run in their own process group (perl setpgrp), so Ctrl-C in the agent
+# does not reach them. (zsh's job control would do this too, but it also keeps the agent
+# from getting the terminal.)
+perl -e 'setpgrp(0, 0); exec @ARGV or die "exec: $!"' llama-server "${model_args[@]}" -c "$CTX" -np 1 \
+  -ctk q8_0 -ctv q8_0 \
+  --host 127.0.0.1 --port $PORT -a qwen3.8-27b-local >"$LOG" 2>&1 &!
+SERVER=$!
+SEARCH=
+if [[ -x "$SX_PY" && -f "$SX_CONF" ]] && ! curl -sf -o /dev/null http://127.0.0.1:8792/healthz; then
+  ( cd "$HOME/.local/state/qn" && SEARXNG_SETTINGS_PATH="$SX_CONF" exec perl -e 'setpgrp(0, 0); exec @ARGV or die "exec: $!"' "$SX_PY" -m searx.webapp ) >"$SX_LOG" 2>&1 &!
+  SEARCH=$!
+fi
+
+cleanup() {
+  trap - EXIT TERM HUP
+  kill $SERVER $SEARCH 2>/dev/null
+  for i in {1..50}; do kill -0 $SERVER 2>/dev/null || kill -0 $SEARCH 2>/dev/null || break; sleep 0.1; done
+  kill -9 $SERVER $SEARCH 2>/dev/null
+}
+trap cleanup EXIT
+trap 'cleanup; exit 143' TERM HUP
+trap ':' INT     # Ctrl-C belongs to the agent (it cancels a reply there)
+
+printf 'Loading model...'
+until curl -sf -o /dev/null "http://127.0.0.1:$PORT/health"; do
+  if ! kill -0 $SERVER 2>/dev/null; then
+    printf '\nqn: the model server failed to start. Last lines of %s:\n' "$LOG" >&2
+    tail -5 "$LOG" >&2
+    exit 1
+  fi
+  sleep 0.5
+done
+printf '\r\033[K'
+
+if [[ "${AGENT[1]}" == "$PI" && $# -gt 0 && "$1" != -* ]]; then
+  "${AGENT[@]}" -p "$*"          # qn "task": one task, then exit
+else
+  "${AGENT[@]}" "$@"
+fi

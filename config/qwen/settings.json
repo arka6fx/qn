@@ -1,0 +1,105 @@
+{
+  "env": {
+    "QN_LOCAL_KEY": "local"
+  },
+  "security": {
+    "auth": {
+      "selectedType": "openai"
+    }
+  },
+  "model": {
+    "name": "qwen3.8-27b-local"
+  },
+  "modelProviders": {
+    "openai": [
+      {
+        "id": "qwen3.8-27b-local",
+        "name": "Qwen3.8 27B (local, llama.cpp)",
+        "envKey": "QN_LOCAL_KEY",
+        "baseUrl": "http://127.0.0.1:8791/v1",
+        "generationConfig": {
+          "timeout": 600000,
+          "streamIdleTimeoutMs": 600000,
+          "maxRetries": 1,
+          "contextWindowSize": 65536,
+          "samplingParams": {
+            "temperature": 0.6,
+            "top_p": 0.95,
+            "max_tokens": 8192
+          }
+        }
+      }
+    ]
+  },
+  "mcpServers": {
+    "websearch": {
+      "command": "python3",
+      "args": [
+        "-I",
+        "~/.local/share/qn/websearch_mcp.py"
+      ]
+    },
+    "context7": {
+      "httpUrl": "https://mcp.context7.com/mcp",
+      "timeout": 30000
+    },
+    "boost-graph": {
+      "command": "boost",
+      "args": [
+        "graph",
+        "serve",
+        "--mcp"
+      ]
+    }
+  },
+  "privacy": {
+    "usageStatisticsEnabled": false
+  },
+  "telemetry": {
+    "enabled": false
+  },
+  "$version": 4,
+  "ui": {
+    "autoModeAcknowledged": true
+  },
+  "tools": {
+    "approvalMode": "default"
+  },
+  "context": {
+    "fileName": [
+      "QWEN.md",
+      "AGENTS.md",
+      "CLAUDE.md"
+    ],
+    "autoCompactThreshold": 0.7,
+    "clearContextOnIdle": {
+      "toolResultsNumToKeep": 6,
+      "toolResultsTotalCharsThreshold": 80000
+    }
+  },
+  "permissions": {
+    "allow": [
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(git branch*)",
+      "Bash(ls*)",
+      "Bash(pwd)",
+      "Bash(which *)",
+      "Bash(rg *)",
+      "Bash(grep *)"
+    ],
+    "deny": [
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Bash(cat *.env*)",
+      "Bash(rm -rf /*)",
+      "Bash(rm -rf ~*)",
+      "Bash(sudo *)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git reset --hard*)"
+    ]
+  }
+}
