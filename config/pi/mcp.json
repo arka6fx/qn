@@ -4,6 +4,10 @@
       "url": "https://mcp.context7.com/mcp",
       "description": "Current documentation and code examples for libraries, frameworks and tools"
     },
+    "codegraph": {
+      "command": "~/.local/share/qn/codegraph/codebase-memory-mcp",
+      "description": "Code knowledge graph (codebase-memory-mcp): index a repo once, then search symbols, trace callers and callees, and see what a change affects, in far fewer tokens than reading files"
+    },
     "boost-graph": {
       "command": "boost",
       "args": [
@@ -11,7 +15,65 @@
         "serve",
         "--mcp"
       ],
-      "description": "Code intelligence for repositories indexed by BoostGraph (.boostgraph/ at the root)"
+      "description": "BoostGraph code intelligence, if you have it installed (not open source); turn on with /mcp",
+      "enabled": false
+    },
+    "browser": {
+      "command": "~/.local/share/qn/mcp/node_modules/.bin/playwright-mcp",
+      "args": [
+        "--browser",
+        "chrome",
+        "--headless",
+        "--isolated",
+        "--block-service-workers",
+        "--output-dir",
+        "~/.local/state/qn/browser"
+      ],
+      "exposure": "deferred",
+      "description": "Browser use: open pages, click, type, fill forms, read accessibility snapshots, screenshots. Your Chrome, headless, temporary profile (no sign-ins)"
+    },
+    "devtools": {
+      "command": "~/.local/share/qn/mcp/node_modules/.bin/chrome-devtools-mcp",
+      "args": [
+        "--headless",
+        "--isolated",
+        "--no-usage-statistics",
+        "--no-performance-crux"
+      ],
+      "exposure": "deferred",
+      "description": "Chrome DevTools for web development: console, network requests, performance traces, Lighthouse-style audits, emulation"
+    },
+    "scrape": {
+      "command": "~/.local/share/qn/tools-venv/bin/python",
+      "args": [
+        "-I",
+        "~/.local/share/qn/scrape_mcp.py"
+      ],
+      "env": {
+        "CRAWL4AI_NO_CLOUD_NOTICE": "1"
+      },
+      "timeout": 180,
+      "description": "Scraping with Crawl4AI: any page as clean Markdown after JavaScript runs, and site crawls. No keys"
+    },
+    "files": {
+      "command": "~/.local/share/qn/tools-venv/bin/markitdown-mcp",
+      "description": "MarkItDown: convert PDF, Word, Excel, PowerPoint, HTML, CSV, JSON, XML, ZIP and more to Markdown"
+    },
+    "firecrawl": {
+      "command": "~/.local/share/qn/mcp/node_modules/.bin/firecrawl-mcp",
+      "enabled": false,
+      "env": {
+        "FIRECRAWL_API_URL": "${FIRECRAWL_API_URL}",
+        "FIRECRAWL_API_KEY": "${FIRECRAWL_API_KEY}"
+      },
+      "exposure": "deferred",
+      "description": "Firecrawl: scrape, crawl, map and extract. Off by default: set enabled to true with a self-hosted FIRECRAWL_API_URL or a FIRECRAWL_API_KEY"
+    },
+    "computer": {
+      "command": "~/.local/share/qn/mcp/node_modules/.bin/peekaboo-mcp",
+      "enabled": false,
+      "exposure": "deferred",
+      "description": "Computer use on macOS (Peekaboo): screenshots, see apps and windows, click and type. Off by default; it moves your mouse and keyboard"
     }
   }
 }

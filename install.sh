@@ -54,6 +54,39 @@ else
   "$SHARE/searxng-venv/bin/pip" install -q --no-build-isolation "$SHARE/searxng"
 fi
 
+say "Agent tools: browser, DevTools, scraping, file conversion (MCP servers, pinned)"
+mkdir -p "$SHARE/mcp"
+npm install --prefix "$SHARE/mcp" --ignore-scripts --no-fund --no-audit \
+  @playwright/mcp@0.0.88 chrome-devtools-mcp@1.17.0 firecrawl-mcp@3.46.0 >/dev/null
+if [[ ",$QN_EXTRAS," == *,computer,* ]]; then   # computer use: opt-in, it moves your mouse and keyboard
+  npm install --prefix "$SHARE/mcp" --ignore-scripts --no-fund --no-audit @steipete/peekaboo@4.9.12 >/dev/null
+  chmod +x "$SHARE/mcp/node_modules/@steipete/peekaboo/peekaboo" "$SHARE/mcp/node_modules/@steipete/peekaboo/peekaboo-mcp.js"
+fi
+# Crawl4AI and MarkItDown, about 850 MB (mostly Playwright's drivers). They drive your installed Chrome.
+if command -v uv >/dev/null; then
+  [[ -d "$SHARE/tools-venv" ]] || uv venv -q --python "$PY" "$SHARE/tools-venv"
+  VIRTUAL_ENV="$SHARE/tools-venv" uv pip install -q "crawl4ai==0.9.6" "markitdown-mcp==0.0.1a9" "markitdown[pdf,docx,xlsx,pptx]==0.1.10"
+else
+  [[ -d "$SHARE/tools-venv" ]] || "$PY" -m venv "$SHARE/tools-venv"
+  "$SHARE/tools-venv/bin/pip" install -q "crawl4ai==0.9.6" "markitdown-mcp==0.0.1a9" "markitdown[pdf,docx,xlsx,pptx]==0.1.10"
+fi
+cp "$REPO/mcp/scrape_mcp.py" "$SHARE/scrape_mcp.py"
+# Code knowledge graph (codebase-memory-mcp, MIT, C): release binary, checksum verified; no web UI, no hooks.
+CG_VER=v0.13.0; CG="$SHARE/codegraph"; mkdir -p "$CG"
+if [[ ! -x "$CG/codebase-memory-mcp" ]]; then
+  arch=$( [[ $(uname -m) == arm64 ]] && echo arm64 || echo amd64 ); tmp=$(mktemp -d)
+  curl -fsSL -o "$tmp/cg.tgz" "https://github.com/DeusData/codebase-memory-mcp/releases/download/$CG_VER/codebase-memory-mcp-darwin-$arch.tar.gz"
+  curl -fsSL -o "$tmp/sums" "https://github.com/DeusData/codebase-memory-mcp/releases/download/$CG_VER/checksums.txt"
+  want=$(grep "codebase-memory-mcp-darwin-$arch.tar.gz\$" "$tmp/sums" | cut -d' ' -f1)
+  [[ "$(shasum -a 256 "$tmp/cg.tgz" | cut -d' ' -f1)" == "$want" ]] || { echo "codebase-memory-mcp checksum mismatch" >&2; exit 1; }
+  tar -xzf "$tmp/cg.tgz" -C "$CG" codebase-memory-mcp LICENSE && rm -rf "$tmp"
+fi
+"$CG/codebase-memory-mcp" config set ui_enabled false >/dev/null
+"$CG/codebase-memory-mcp" config set install_hooks false >/dev/null
+# RTK (Apache-2.0, Rust): compresses shell output before the model reads it. Core CLI only.
+command -v rtk >/dev/null || brew install rtk
+mkdir -p "$HOME/.local/state/qn/browser"
+
 say "Config"
 mkdir -p "$CONF" && chmod 700 "$CONF"
 if [[ ! -f "$CONF/searxng.yml" ]]; then

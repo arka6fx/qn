@@ -51,12 +51,17 @@ Example entry for a server on another port or machine, in `~/.pi/agent/models.js
 | Context management | Automatic compaction before the window fills, `/compact [focus]` on demand, recent turns kept verbatim |
 | Memory | `AGENTS.md` and `CLAUDE.md` from the project and its parents, plus a global `~/.pi/agent/AGENTS.md` |
 | Permissions | Claude Code-style gate: reads run freely; edits and commands ask (yes / always this session / no); a deny list blocks secrets files, `sudo`, force pushes and wiping folders; `/mode ask\|edits\|yolo`; a decision log without contents |
-| Slash commands | Pi's built-ins plus `/init`, `/plan`, `/review`, `/security-review`, `/commit`, `/test`, `/fix`, `/explain`, `/pr`, `/undo`, `/checkpoints`, `/mode` |
+| Slash commands | Pi's built-ins plus `/init`, `/plan`, `/review`, `/security-review`, `/commit`, `/test`, `/fix`, `/explain`, `/pr`, `/undo`, `/checkpoints`, `/mode`, `/tokens`, `/todos`, `/websearch`, `/mcp` and the subagent commands (about 50) |
 | Planning | A live todo list the model keeps ([rpiv-todo](https://github.com/juicesharp/rpiv-mono)) and structured multiple-choice questions when it needs your decision ([rpiv-ask-user-question](https://github.com/juicesharp/rpiv-mono)) |
 | Subagents | [pi-subagents](https://github.com/nicobailon/pi-subagents): delegate to focused child agents, in the foreground or background |
-| Web | [pi-web-access](https://github.com/nicobailon/pi-web-access): search through a local [SearXNG](https://github.com/searxng/searxng) first (started and stopped with `qn`), then keyless fallbacks; read pages, PDFs and GitHub repos. Set to retrieval-only, with no pop-up windows |
-| Docs lookup | [Context7](https://github.com/upstash/context7) MCP for current library docs |
-| MCP | Any MCP server in `~/.pi/agent/mcp.json` (stdio or HTTP); the config shows a BoostGraph example |
+| Web search and reading | [pi-web-access](https://github.com/nicobailon/pi-web-access): search through a local [SearXNG](https://github.com/searxng/searxng) first (started and stopped with `qn`), then keyless fallbacks; read pages, PDFs and GitHub repos. Retrieval-only, no pop-up windows |
+| Browser use | [Playwright MCP](https://github.com/microsoft/playwright-mcp): open pages, click, type, fill forms, screenshots, through accessibility snapshots. Your Chrome, headless, in a temporary profile: no windows, none of your sign-ins |
+| Web debugging | [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp): console, network, performance traces, Lighthouse audits. Headless, usage statistics and CrUX off |
+| Scraping | [Crawl4AI](https://github.com/unclecode/crawl4ai) through a small MCP server in `mcp/scrape_mcp.py`: any page as clean Markdown after JavaScript runs, and site crawls. No keys. [Firecrawl](https://github.com/firecrawl/firecrawl-mcp-server) is included but off: turn it on with a self-hosted `FIRECRAWL_API_URL` or a key |
+| Files | [MarkItDown](https://github.com/microsoft/markitdown): PDF, Word, Excel, PowerPoint, HTML, CSV, JSON and ZIP to Markdown |
+| Code graph | [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp): indexes a repo in about a second, then answers "where is X, who calls it, what breaks" without reading whole files. BoostGraph works too if you have it |
+| Fewer tokens | [RTK](https://github.com/rtk-ai/rtk) rewrites the agent's shell commands (git, ls, test runners, builds) to compact forms, often 60-90% less output; `/tokens` shows the savings. MCP tools are loaded only when the model searches for them, so 70+ tools cost almost nothing until used |
+| Computer use (optional) | [Peekaboo](https://github.com/openclaw/Peekaboo): screenshots, app and window control, clicks and typing on macOS. `QN_EXTRAS=computer ./install.sh`, then turn on `computer` with `/mcp`. Off by default because it moves your mouse and keyboard |
 | Code checks (optional) | `QN_EXTRAS=lens ./install.sh` adds [pi-lens](https://github.com/apmantza/pi-lens): language servers, linters and type checks after each edit. Off by default because it installs those tools on first use |
 | Skills | A video-editing skill (ffmpeg, ffprobe, yt-dlp): shot detection, cuts, speed ramps, zooms, captions, grades, beat-synced reels |
 | Setup check | `qn doctor`: Node, Pi, llama.cpp, model fit for your RAM, search, local servers found, providers signed in |
@@ -71,7 +76,7 @@ QN_MODEL=/path/to/model.gguf ./install.sh
 qn
 ```
 
-The installer pins versions (Pi, Qwen Code, a SearXNG commit), installs npm packages without install scripts, backs up any config it replaces, and links `~/.local/bin/qn` to this repo. Settings live in `~/.config/qn/env`.
+The installer pins versions (Pi, Qwen Code, every MCP server, a SearXNG commit), verifies release checksums, installs npm packages without install scripts, backs up any config it replaces, and links `~/.local/bin/qn` to this repo. Settings live in `~/.config/qn/env`.
 
 ## Local numbers on a 24 GB M5 Pro
 
@@ -82,9 +87,10 @@ With a 27B Qwen model at 3-bit (12 GB file): about 14-18 tokens/s generating, ab
 | Part | Language | Why |
 | --- | --- | --- |
 | Launcher (`launcher/`) | Rust, one small dependency (`libc`) | Starts and supervises the model server and search in their own process groups, handles Ctrl-C and closed terminals, and always cleans up. A 400 KB binary that starts instantly |
-| Agent add-ons (`config/pi/extensions/`) | TypeScript | Pi loads TypeScript extensions directly: permissions, checkpoints and `/undo`, local model discovery |
+| Agent add-ons (`config/pi/extensions/`) | TypeScript | Pi loads TypeScript extensions directly: permissions, checkpoints and `/undo`, local model discovery, RTK token saving |
 | Commands and skills (`config/pi/prompts/`, `skills/`) | Markdown | Slash commands and skills are prompt files, easy to read and change |
-| Search MCP server (`mcp/`) | Python, standard library only | A tiny bridge from Qwen Code to SearXNG, which is itself Python |
+| MCP servers (`mcp/`) | Python | Scraping on Crawl4AI and a search bridge for Qwen Code: both wrap Python libraries |
+| Bundled tools | Rust (RTK), C (code graph), TypeScript (browser, DevTools), Python (Crawl4AI, MarkItDown, SearXNG) | Each tool in the language its best open-source version is written in, each in its own process |
 | Fallback launcher (`bin/qn`) | zsh | Same behaviour for machines without Rust |
 
 ## How it fits together
@@ -93,8 +99,8 @@ With a 27B Qwen model at 3-bit (12 GB file): about 14-18 tokens/s generating, ab
 qn (Rust) ─┬─► llama-server  local GGUF only; 127.0.0.1:8791, own process group, stopped on exit
            ├─► SearXNG       127.0.0.1:8792, own process group, stopped on exit
            └─► Pi ─┬─ model       local, Ollama / LM Studio (found), or any cloud provider
-                   ├─ mcp.json    Context7, your servers
-                   ├─ extensions  permissions, checkpoints, local models
+                   ├─ mcp.json    browser, DevTools, scrape, files, code graph, Context7
+                   ├─ extensions  permissions, checkpoints, local models, RTK
                    ├─ packages    subagents, web access, todo, questions
                    ├─ prompts/    slash commands
                    └─ skills/     video editing
@@ -102,4 +108,4 @@ qn (Rust) ─┬─► llama-server  local GGUF only; 127.0.0.1:8791, own proces
 
 ## Credits
 
-Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), [Pi](https://github.com/earendil-works/pi) (MIT), [pi-subagents](https://github.com/nicobailon/pi-subagents), [pi-web-access](https://github.com/nicobailon/pi-web-access), [rpiv-mono](https://github.com/juicesharp/rpiv-mono) and the optional [pi-lens](https://github.com/apmantza/pi-lens) (all MIT), [Qwen Code](https://github.com/QwenLM/qwen-code) (Apache-2.0), [SearXNG](https://github.com/searxng/searxng) (AGPL-3.0, installed from source, not bundled) and [Context7](https://github.com/upstash/context7) (MIT). This repo holds only configuration, glue scripts and prompts, under the MIT licence.
+Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), [Pi](https://github.com/earendil-works/pi) (MIT), [pi-subagents](https://github.com/nicobailon/pi-subagents), [pi-web-access](https://github.com/nicobailon/pi-web-access), [rpiv-mono](https://github.com/juicesharp/rpiv-mono) the optional [pi-lens](https://github.com/apmantza/pi-lens), [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp), [MarkItDown](https://github.com/microsoft/markitdown), [Firecrawl MCP](https://github.com/firecrawl/firecrawl-mcp-server) and [Peekaboo](https://github.com/openclaw/Peekaboo) (all MIT), [Playwright MCP](https://github.com/microsoft/playwright-mcp), [Crawl4AI](https://github.com/unclecode/crawl4ai) and [RTK](https://github.com/rtk-ai/rtk) (Apache-2.0), [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) (BSD-3-Clause), [Qwen Code](https://github.com/QwenLM/qwen-code) (Apache-2.0), [SearXNG](https://github.com/searxng/searxng) (AGPL-3.0, installed from source, not bundled) and [Context7](https://github.com/upstash/context7) (MIT). This repo holds only configuration, glue scripts and prompts, under the MIT licence.

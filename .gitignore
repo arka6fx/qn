@@ -3,3 +3,4 @@
 *.gguf
 node_modules/
 launcher/target/
+__pycache__/
