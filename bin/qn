@@ -10,6 +10,7 @@
 #   qn models [search]       list the models you can use right now
 #   qn login <provider>      sign in or save an API key for a cloud provider (stored by Pi)
 #   qn logout <provider>
+#   qn doctor                check the setup and say what to fix
 #   qn qwen [...]            the local model in Qwen Code instead of Pi
 #   qn chat ["question"]     plain chat with the local model, no tools
 #
@@ -17,12 +18,13 @@
 # Settings: ~/.config/qn/env, or the same names in the environment:
 #   QN_MODEL           path to a .gguf file (enables the local model)
 #   QN_DEFAULT_MODEL   model to use when -m is not given (default: local if QN_MODEL is set)
-#   QN_CTX             local context window in tokens (default 65536)
+#   QN_CTX             local context window in tokens (default 65536), or auto: the most that fits,
+#                      leaving QN_FREE_GB (default 6) of memory for everything else
 #   QN_THINK           local thinking budget per reply in tokens (default 2048)
 #   QN_REASONING=0     for local models without a thinking mode
 
 # The config file fills in only what the environment does not set.
-_keep=(); for v in QN_MODEL QN_DEFAULT_MODEL QN_CTX QN_THINK QN_REASONING; do [[ -v $v ]] && _keep+=("$v=${(P)v}"); done
+_keep=(); for v in QN_MODEL QN_DEFAULT_MODEL QN_CTX QN_THINK QN_REASONING QN_FREE_GB; do [[ -v $v ]] && _keep+=("$v=${(P)v}"); done
 [[ -f "$HOME/.config/qn/env" ]] && source "$HOME/.config/qn/env"
 for kv in "${_keep[@]}"; do typeset -g "$kv"; done
 GGUF="${QN_MODEL:-}"
@@ -44,6 +46,25 @@ case "$1" in
   models) shift; [[ -n "$GGUF" ]] && echo "local  ${GGUF:t:r}  (your GGUF, started by qn)"; exec "$PI" --list-models "$@" ;;
   login)  shift; [[ -n "$1" ]] || die "usage: qn login <provider>   (e.g. anthropic, openai, google, openrouter)"; exec "$PI" auth login "$@" ;;
   logout) shift; exec "$PI" auth logout "$@" ;;
+  doctor)
+    ok() { print -P "  %F{green}ok%f   $*"; }; bad() { print -P "  %F{red}fix%f  $*"; }; note() { print -P "  %F{yellow}--%f   $*"; }
+    echo "qn doctor"
+    command -v node >/dev/null && (( ${$(node -p 'process.versions.node.split(".")[0]')} >= 22 )) && ok "node $(node -v)" || bad "Node 22+ needed"
+    [[ -x "$PI" ]] && ok "Pi $("$PI" --version 2>/dev/null)" || bad "Pi missing: run install.sh"
+    command -v llama-server >/dev/null && ok "llama.cpp $(llama-server --version 2>&1 | head -1 | cut -d' ' -f2)" || note "llama.cpp not installed (only needed for local GGUF models)"
+    if [[ -n "$GGUF" ]]; then
+      if [[ -f "$GGUF" && "$(head -c 4 "$GGUF")" == GGUF ]]; then
+        gb=$(( $(stat -f %z "$GGUF") / 1073741824 )); ram=$(( $(sysctl -n hw.memsize) / 1073741824 ))
+        (( gb + 3 <= ram * 2 / 3 )) && ok "local model ${GGUF:t} (${gb} GB of ${ram} GB RAM)" || note "local model ${GGUF:t} is ${gb} GB on ${ram} GB RAM: tight, use a smaller quant or QN_CTX=auto"
+      else bad "QN_MODEL is not a complete GGUF file: $GGUF"; fi
+    else note "no local model (set QN_MODEL in ~/.config/qn/env), cloud only"; fi
+    pgrep -qf 'llama-(cli|server) .*-m ' && note "a local model is running now (another qn tab?)"
+    [[ -x "$SX_PY" && -f "$SX_CONF" ]] && ok "web search (SearXNG) installed" || bad "web search missing: run install.sh"
+    for s in ollama:11434 lmstudio:1234 llama:9931; do curl -sf -m 0.4 -o /dev/null "http://127.0.0.1:${s#*:}/v1/models" && ok "found ${s%%:*} on port ${s#*:} (use: qn -m ${s%%:*}/<model>)"; done
+    signed=$(cd /tmp && "$PI" --list-models 2>/dev/null | awk '$1!="provider" && $1!="local" && NF>=5 && $1 ~ /^[a-z0-9._-]+$/ && $5 ~ /^(yes|no)$/ {print $1}' | sort -u | tr '\n' ' ')
+    [[ -n "$signed" ]] && ok "cloud and server providers ready: $signed" || note "no cloud provider signed in (qn login <provider>)"
+    [[ -n "$QN_DEFAULT_MODEL" ]] && ok "default model: $QN_DEFAULT_MODEL" || ok "default model: $([[ -n "$GGUF" ]] && echo local || echo 'none set')"
+    exit 0 ;;
 esac
 
 # ---- work out which model and agent ---------------------------------------------
@@ -100,10 +121,12 @@ trap ':' INT     # Ctrl-C belongs to the agent (it cancels a reply there)
 
 if (( LOCAL )); then
   pgrep -qf 'llama-(cli|server) .*-m ' && die "a local model is already running in another tab. Close it first (two copies rarely fit in memory)."
-  perl -e 'setpgrp(0, 0); exec @ARGV or die "exec: $!"' llama-server "${model_args[@]}" -c "$CTX" -np 1 \
+  if [[ "$CTX" == auto ]]; then ctx_args=(--fit on --fit-target $(( ${QN_FREE_GB:-6} * 1024 )) --fit-ctx 8192)
+  else ctx_args=(-c "$CTX"); fi
+  perl -e 'setpgrp(0, 0); exec @ARGV or die "exec: $!"' llama-server "${model_args[@]}" "${ctx_args[@]}" -np 1 \
     -ctk q8_0 -ctv q8_0 --host 127.0.0.1 --port $PORT -a local >"$STATE/server.log" 2>&1 &!
   SERVER=$!
-  export QN_LOCAL_URL="http://127.0.0.1:$PORT/v1" QN_LOCAL_ID=local QN_LOCAL_NAME="${GGUF:t:r}" QN_CTX="$CTX"
+  export QN_LOCAL_URL="http://127.0.0.1:$PORT/v1" QN_LOCAL_ID=local QN_LOCAL_NAME="${GGUF:t:r}"
   [[ "$WANT" == local || -z "$WANT" ]] && WANT=local/local
 fi
 if [[ -x "$SX_PY" && -f "$SX_CONF" ]] && ! curl -sf -o /dev/null http://127.0.0.1:8792/healthz; then
@@ -118,6 +141,9 @@ if (( LOCAL )); then
     sleep 0.5
   done
   printf '\r\033[K'
+  # tell the agent the context the server really has (matters for auto)
+  n=$(curl -sf "http://127.0.0.1:$PORT/props" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d.get("default_generation_settings",{}).get("n_ctx") or d.get("n_ctx") or "")' 2>/dev/null)
+  export QN_CTX="${n:-$CTX}"
 fi
 
 # ---- run the agent ---------------------------------------------------------------

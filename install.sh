@@ -73,11 +73,17 @@ cp "$REPO/mcp/websearch_mcp.py" "$SHARE/websearch_mcp.py"
 
 # Pi
 for f in models.json settings.json mcp.json AGENTS.md; do place "$REPO/config/pi/$f" "$PI_DIR/$f"; done
-sed -i '' "s|~/.local/share/qn/websearch_mcp.py|$SHARE/websearch_mcp.py|" "$PI_DIR/mcp.json"
 for f in "$REPO"/config/pi/extensions/*.ts; do place "$f" "$PI_DIR/extensions/${f:t}"; done
 for f in "$REPO"/config/pi/prompts/*.md; do place "$f" "$PI_DIR/prompts/${f:t}"; done
 for d in "$REPO"/config/pi/skills/*(/); do mkdir -p "$PI_DIR/skills/${d:t}"; cp -R "$d/" "$PI_DIR/skills/${d:t}/"; done
-"$SHARE/pi/node_modules/.bin/pi" install npm:pi-subagents >/dev/null
+[[ -f "$PI_DIR/web-search.json" ]] || cp "$REPO/config/pi/web-search.json" "$PI_DIR/web-search.json"
+# Open-source Pi packages (all MIT): subagents, web fetch/search/PDF/GitHub, a todo list, structured questions.
+for pkg in pi-subagents pi-web-access @juicesharp/rpiv-todo @juicesharp/rpiv-ask-user-question; do
+  "$SHARE/pi/node_modules/.bin/pi" install "npm:$pkg" >/dev/null
+done
+# Optional: QN_EXTRAS=lens ./install.sh adds pi-lens (language servers, linters and type checks after
+# each edit). It installs language servers and linters on first use, so it is off by default.
+[[ ",$QN_EXTRAS," == *,lens,* ]] && "$SHARE/pi/node_modules/.bin/pi" install npm:pi-lens >/dev/null
 
 # Qwen Code
 place "$REPO/config/qwen/settings.json" "$QWEN_DIR/settings.json"

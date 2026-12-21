@@ -21,11 +21,12 @@ qn chat                             # plain chat with the local model, no tools
 | --- | --- | --- |
 | Local GGUF | `QN_MODEL=/path/model.gguf` in `~/.config/qn/env` | `qn -m local` (default when set) |
 | Cloud API | `qn login <provider>`, or the provider's usual key variable (e.g. `ANTHROPIC_API_KEY`) | `qn -m <provider>/<model>` |
-| Local server (Ollama, LM Studio, vLLM) | add it under `providers` in `~/.pi/agent/models.json` (OpenAI-compatible) | `qn -m <name>/<model>` |
+| Ollama, LM Studio, llama.cpp router | nothing: found automatically when running on their usual port | `qn -m ollama/<model>`, `lmstudio/...`, `llama/...` |
+| Any other OpenAI-compatible server (vLLM, SGLang, a proxy) | add it under `providers` in `~/.pi/agent/models.json` | `qn -m <name>/<model>` |
 
-Set `QN_DEFAULT_MODEL` in `~/.config/qn/env` to change the default. Inside a session, `/model` switches models and `/login` adds a provider. The llama.cpp server and SearXNG start only when they are needed and stop when `qn` exits.
+Set `QN_DEFAULT_MODEL` in `~/.config/qn/env` to change the default. `QN_CTX=auto` sizes the local context to free memory, keeping `QN_FREE_GB` (default 6) free for everything else. `qn doctor` checks the whole setup and lists the providers you can use. Inside a session, `/model` switches models and `/login` adds a provider. The llama.cpp server and SearXNG start only when they are needed and stop when `qn` exits.
 
-Example local server entry for `~/.pi/agent/models.json`:
+Example entry for a server on another port or machine, in `~/.pi/agent/models.json`:
 
 ```json
 {
@@ -44,17 +45,21 @@ Example local server entry for `~/.pi/agent/models.json`:
 
 | Area | How |
 | --- | --- |
-| Models | Any GGUF on llama.cpp (all layers on the GPU, flash attention, 8-bit KV cache, 64k context, capped thinking so small models don't loop), any OpenAI-compatible local server, or any cloud provider Pi supports |
+| Models | Any GGUF on llama.cpp (all layers on the GPU, flash attention, 8-bit KV cache, 64k or auto-fitted context, capped thinking so small models don't loop), Ollama, LM Studio and other OpenAI-compatible servers, or any cloud provider Pi supports, by API key or account sign-in |
 | Agent loop | Pi: read, write, edit, bash, grep, find, ls; streaming; steering mid-reply; sessions as a tree (`/tree`, `/fork`, `/clone`, `/resume`) |
+| Undo | Every file the agent edits or writes is checkpointed per prompt; `/undo` puts the last prompt's files back, `/checkpoints` lists them |
 | Context management | Automatic compaction before the window fills, `/compact [focus]` on demand, recent turns kept verbatim |
 | Memory | `AGENTS.md` and `CLAUDE.md` from the project and its parents, plus a global `~/.pi/agent/AGENTS.md` |
 | Permissions | Claude Code-style gate: reads run freely; edits and commands ask (yes / always this session / no); a deny list blocks secrets files, `sudo`, force pushes and wiping folders; `/mode ask\|edits\|yolo`; a decision log without contents |
-| Slash commands | Pi's built-ins plus `/init`, `/plan`, `/review`, `/security-review`, `/commit`, `/test`, `/fix`, `/explain`, `/pr` |
+| Slash commands | Pi's built-ins plus `/init`, `/plan`, `/review`, `/security-review`, `/commit`, `/test`, `/fix`, `/explain`, `/pr`, `/undo`, `/checkpoints`, `/mode` |
+| Planning | A live todo list the model keeps ([rpiv-todo](https://github.com/juicesharp/rpiv-mono)) and structured multiple-choice questions when it needs your decision ([rpiv-ask-user-question](https://github.com/juicesharp/rpiv-mono)) |
 | Subagents | [pi-subagents](https://github.com/nicobailon/pi-subagents): delegate to focused child agents, in the foreground or background |
-| Web search | A local [SearXNG](https://github.com/searxng/searxng) (started and stopped with `qn`), exposed as an MCP tool |
+| Web | [pi-web-access](https://github.com/nicobailon/pi-web-access): search through a local [SearXNG](https://github.com/searxng/searxng) first (started and stopped with `qn`), then keyless fallbacks; read pages, PDFs and GitHub repos. Set to retrieval-only, with no pop-up windows |
 | Docs lookup | [Context7](https://github.com/upstash/context7) MCP for current library docs |
-| Code intelligence | Any MCP server you add to `~/.pi/agent/mcp.json` (the config shows a BoostGraph example) |
+| MCP | Any MCP server in `~/.pi/agent/mcp.json` (stdio or HTTP); the config shows a BoostGraph example |
+| Code checks (optional) | `QN_EXTRAS=lens ./install.sh` adds [pi-lens](https://github.com/apmantza/pi-lens): language servers, linters and type checks after each edit. Off by default because it installs those tools on first use |
 | Skills | A video-editing skill (ffmpeg, ffprobe, yt-dlp): shot detection, cuts, speed ramps, zooms, captions, grades, beat-synced reels |
+| Setup check | `qn doctor`: Node, Pi, llama.cpp, model fit for your RAM, search, local servers found, providers signed in |
 
 ## Install
 
@@ -78,12 +83,13 @@ With a 27B Qwen model at 3-bit (12 GB file): about 14-18 tokens/s generating, ab
 qn ──► llama-server (127.0.0.1:8791, own process group, stopped on exit)
    ├─► SearXNG      (127.0.0.1:8792, own process group, stopped on exit)
    └─► Pi  ── models.json  → local llama-server (OpenAI-compatible)
-          ── mcp.json      → websearch (SearXNG), Context7, your servers
-          ── extensions/   → permissions gate, pi-subagents
+          ── mcp.json      → Context7, your servers
+          ── extensions/   → permissions, checkpoints, local models
+          ── packages      → subagents, web access, todo, questions
           ── prompts/      → slash commands
           ── skills/       → video-editing
 ```
 
 ## Credits
 
-Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), [Pi](https://github.com/earendil-works/pi) (MIT), [pi-subagents](https://github.com/nicobailon/pi-subagents) (MIT), [Qwen Code](https://github.com/QwenLM/qwen-code) (Apache-2.0), [SearXNG](https://github.com/searxng/searxng) (AGPL-3.0, installed from source, not bundled) and [Context7](https://github.com/upstash/context7) (MIT). This repo holds only configuration, glue scripts and prompts, under the MIT licence.
+Built on [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), [Pi](https://github.com/earendil-works/pi) (MIT), [pi-subagents](https://github.com/nicobailon/pi-subagents), [pi-web-access](https://github.com/nicobailon/pi-web-access), [rpiv-mono](https://github.com/juicesharp/rpiv-mono) and the optional [pi-lens](https://github.com/apmantza/pi-lens) (all MIT), [Qwen Code](https://github.com/QwenLM/qwen-code) (Apache-2.0), [SearXNG](https://github.com/searxng/searxng) (AGPL-3.0, installed from source, not bundled) and [Context7](https://github.com/upstash/context7) (MIT). This repo holds only configuration, glue scripts and prompts, under the MIT licence.
