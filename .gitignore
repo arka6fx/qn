@@ -2,5 +2,5 @@
 .DS_Store
 *.gguf
 node_modules/
-launcher/target/
+target/
 __pycache__/

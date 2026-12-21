@@ -98,7 +98,7 @@ if [[ ! -f "$CONF/env" ]]; then
   print -r -- "QN_MODEL=\"${QN_MODEL:-}\"   # path to a local .gguf model (optional)" >> "$CONF/env"
   print -r -- "# QN_DEFAULT_MODEL=anthropic/claude-sonnet-5-5   # default when -m is not given" >> "$CONF/env"
   print -r -- "QN_CTX=65536                 # context window in tokens" >> "$CONF/env"
-  print -r -- "QN_THINK=2048                # thinking budget per reply, tokens" >> "$CONF/env"
+  print -r -- "QN_THINK=1024                # thinking budget per reply, tokens" >> "$CONF/env"
 elif [[ -n "$QN_MODEL" ]]; then
   sed -i '' "s|^QN_MODEL=.*|QN_MODEL=\"$QN_MODEL\"|" "$CONF/env"
 fi
@@ -125,11 +125,19 @@ sed -i '' "s|~/.local/share/qn/websearch_mcp.py|$SHARE/websearch_mcp.py|" "$QWEN
 
 say "qn command"
 mkdir -p "$HOME/.local/bin"
-# The launcher is Rust (launcher/). Without a Rust toolchain, the zsh version in bin/qn does the same job.
+# The launcher and the web search server are Rust (a Cargo workspace: launcher/, search-mcp/).
+# Without a Rust toolchain, bin/qn (zsh) and mcp/websearch_mcp.py (Python) do the same jobs.
 CARGO=$(command -v cargo || ls "$(brew --prefix rustup 2>/dev/null)/bin/cargo" 2>/dev/null || true)
-if [[ -n "$CARGO" ]] && PATH="${CARGO:h}:$PATH" "$CARGO" build -q --release --manifest-path "$REPO/launcher/Cargo.toml"; then
-  ln -sf "$REPO/launcher/target/release/qn" "$HOME/.local/bin/qn"
-  echo "  qn: Rust launcher"
+if [[ -n "$CARGO" ]] && PATH="${CARGO:h}:$PATH" "$CARGO" build -q --release --manifest-path "$REPO/Cargo.toml"; then
+  ln -sf "$REPO/target/release/qn" "$HOME/.local/bin/qn"
+  cp "$REPO/target/release/qn-search-mcp" "$SHARE/qn-search-mcp"
+  python3 -I - "$QWEN_DIR/settings.json" "$SHARE/qn-search-mcp" <<'PY'
+import json, sys
+p, exe = sys.argv[1], sys.argv[2]
+s = json.load(open(p)); s["mcpServers"]["websearch"] = {"command": exe, "args": []}
+json.dump(s, open(p, "w"), indent=2)
+PY
+  echo "  qn: Rust launcher and Rust search server"
 else
   ln -sf "$REPO/bin/qn" "$HOME/.local/bin/qn"
   echo "  qn: zsh launcher (install Rust from https://rustup.rs for the Rust one)"

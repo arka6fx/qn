@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 const PORT: u16 = 8791;
 const SEARCH_PORT: u16 = 8792;
 const DEFAULT_CTX: &str = "65536";
-const DEFAULT_THINK: &str = "2048";
+const DEFAULT_THINK: &str = "1024";
 
 // ---- small helpers ----------------------------------------------------------------------------
 
@@ -382,6 +382,7 @@ fn main() -> ExitCode {
     let gguf = s.get_nonempty("QN_MODEL").map(PathBuf::from);
     let mut want = want.or_else(|| s.get_nonempty("QN_DEFAULT_MODEL")).or_else(|| gguf.as_ref().map(|_| "local".into()));
     let local = agent != Agent::Pi || matches!(&want, Some(w) if w == "local" || w.starts_with("local/"));
+    unsafe { env::set_var("QN_VERSION", env!("CARGO_PKG_VERSION")) };
     if yes {
         unsafe { env::set_var("QN_MODE", "yolo") };
     }

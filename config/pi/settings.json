@@ -1,5 +1,5 @@
 {
-  "defaultThinkingLevel": "medium",
+  "defaultThinkingLevel": "low",
   "cacheWarming": "off",
   "compaction": {
     "enabled": true,
@@ -11,5 +11,7 @@
     "npm:pi-web-access",
     "npm:@juicesharp/rpiv-todo",
     "npm:@juicesharp/rpiv-ask-user-question"
-  ]
+  ],
+  "hideThinkingBlock": true,
+  "quietStartup": "header"
 }

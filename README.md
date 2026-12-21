@@ -52,6 +52,7 @@ Example entry for a server on another port or machine, in `~/.pi/agent/models.js
 | Memory | `AGENTS.md` and `CLAUDE.md` from the project and its parents, plus a global `~/.pi/agent/AGENTS.md` |
 | Permissions | Claude Code-style gate: reads run freely; edits and commands ask (yes / always this session / no); a deny list blocks secrets files, `sudo`, force pushes and wiping folders; `/mode ask\|edits\|yolo`; a decision log without contents |
 | Slash commands | Pi's built-ins plus `/init`, `/plan`, `/review`, `/security-review`, `/commit`, `/test`, `/fix`, `/explain`, `/pr`, `/undo`, `/checkpoints`, `/mode`, `/tokens`, `/todos`, `/websearch`, `/mcp` and the subagent commands (about 50) |
+| Looks like | A QN banner, a pulsing star while it works with rotating words (Galloping, Beep-booping…), a timer and the tool it is running; thinking collapsed into one "∴ Thinking" line, opened with ctrl+t; tool output opened with ctrl+o |
 | Planning | A live todo list the model keeps ([rpiv-todo](https://github.com/juicesharp/rpiv-mono)) and structured multiple-choice questions when it needs your decision ([rpiv-ask-user-question](https://github.com/juicesharp/rpiv-mono)) |
 | Subagents | [pi-subagents](https://github.com/nicobailon/pi-subagents): delegate to focused child agents, in the foreground or background |
 | Web search and reading | [pi-web-access](https://github.com/nicobailon/pi-web-access): search through a local [SearXNG](https://github.com/searxng/searxng) first (started and stopped with `qn`), then keyless fallbacks; read pages, PDFs and GitHub repos. Retrieval-only, no pop-up windows |
@@ -68,7 +69,7 @@ Example entry for a server on another port or machine, in `~/.pi/agent/models.js
 
 ## Install
 
-Needs macOS on Apple Silicon, Homebrew, Node 22+ and Python 3.11-3.13. Rust (from [rustup](https://rustup.rs)) is optional: with it the installer builds the Rust launcher, without it the zsh one is used. For local models, a GGUF that fits in memory (file size plus about 3 GB, under two thirds of your RAM). For cloud models, an account with the provider.
+Needs macOS on Apple Silicon, Homebrew, Node 22+ and Python 3.11-3.13. Rust (from [rustup](https://rustup.rs)) is optional: with it the installer builds the Rust launcher and search server, without it the zsh one is used. For local models, a GGUF that fits in memory (file size plus about 3 GB, under two thirds of your RAM). For cloud models, an account with the provider.
 
 ```bash
 git clone https://github.com/arka6fx/qn.git && cd qn
@@ -89,7 +90,8 @@ With a 27B Qwen model at 3-bit (12 GB file): about 14-18 tokens/s generating, ab
 | Launcher (`launcher/`) | Rust, one small dependency (`libc`) | Starts and supervises the model server and search in their own process groups, handles Ctrl-C and closed terminals, and always cleans up. A 400 KB binary that starts instantly |
 | Agent add-ons (`config/pi/extensions/`) | TypeScript | Pi loads TypeScript extensions directly: permissions, checkpoints and `/undo`, local model discovery, RTK token saving |
 | Commands and skills (`config/pi/prompts/`, `skills/`) | Markdown | Slash commands and skills are prompt files, easy to read and change |
-| MCP servers (`mcp/`) | Python | Scraping on Crawl4AI and a search bridge for Qwen Code: both wrap Python libraries |
+| Web search server (`search-mcp/`) | Rust, one dependency (`serde_json`) | MCP over stdio for Qwen Code: about 400 KB, starts instantly, no Python needed |
+| Scraping server (`mcp/`) | Python | Wraps Crawl4AI, which is a Python library; `mcp/websearch_mcp.py` is the search fallback without Rust |
 | Bundled tools | Rust (RTK), C (code graph), TypeScript (browser, DevTools), Python (Crawl4AI, MarkItDown, SearXNG) | Each tool in the language its best open-source version is written in, each in its own process |
 | Fallback launcher (`bin/qn`) | zsh | Same behaviour for machines without Rust |
 

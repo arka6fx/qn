@@ -20,7 +20,7 @@
 #   QN_DEFAULT_MODEL   model to use when -m is not given (default: local if QN_MODEL is set)
 #   QN_CTX             local context window in tokens (default 65536), or auto: the most that fits,
 #                      leaving QN_FREE_GB (default 6) of memory for everything else
-#   QN_THINK           local thinking budget per reply in tokens (default 2048)
+#   QN_THINK           local thinking budget per reply in tokens (default 1024)
 #   QN_REASONING=0     for local models without a thinking mode
 
 # The config file fills in only what the environment does not set.
@@ -29,7 +29,7 @@ _keep=(); for v in QN_MODEL QN_DEFAULT_MODEL QN_CTX QN_THINK QN_REASONING QN_FRE
 for kv in "${_keep[@]}"; do typeset -g "$kv"; done
 GGUF="${QN_MODEL:-}"
 CTX="${QN_CTX:-65536}"
-THINK="${QN_THINK:-2048}"
+THINK="${QN_THINK:-1024}"
 PORT=8791
 SHARE="$HOME/.local/share/qn"
 QWEN="$SHARE/node_modules/.bin/qwen"

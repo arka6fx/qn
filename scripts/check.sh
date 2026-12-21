@@ -9,5 +9,5 @@ for f in mcp/*.py; do python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1])
 CARGO=$(command -v cargo || ls "$(brew --prefix rustup 2>/dev/null)/bin/cargo" 2>/dev/null || true)
 if [[ -n "$CARGO" ]]; then
   export PATH="${CARGO:h}:$PATH"
-  (cd launcher && cargo test -q --release 2>&1 | grep -q "test result: ok" && cargo clippy -q --release -- -D warnings) && echo "ok  rust (tests, clippy)"
+  (cargo test -q --release 2>&1 | grep -q "test result: ok" && cargo clippy -q --release --workspace -- -D warnings) && echo "ok  rust (tests, clippy)"
 fi
