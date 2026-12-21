@@ -2,3 +2,4 @@
 .DS_Store
 *.gguf
 node_modules/
+launcher/target/

@@ -92,7 +92,15 @@ sed -i '' "s|~/.local/share/qn/websearch_mcp.py|$SHARE/websearch_mcp.py|" "$QWEN
 
 say "qn command"
 mkdir -p "$HOME/.local/bin"
-ln -sf "$REPO/bin/qn" "$HOME/.local/bin/qn"
+# The launcher is Rust (launcher/). Without a Rust toolchain, the zsh version in bin/qn does the same job.
+CARGO=$(command -v cargo || ls "$(brew --prefix rustup 2>/dev/null)/bin/cargo" 2>/dev/null || true)
+if [[ -n "$CARGO" ]] && PATH="${CARGO:h}:$PATH" "$CARGO" build -q --release --manifest-path "$REPO/launcher/Cargo.toml"; then
+  ln -sf "$REPO/launcher/target/release/qn" "$HOME/.local/bin/qn"
+  echo "  qn: Rust launcher"
+else
+  ln -sf "$REPO/bin/qn" "$HOME/.local/bin/qn"
+  echo "  qn: zsh launcher (install Rust from https://rustup.rs for the Rust one)"
+fi
 [[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || echo 'Add ~/.local/bin to your PATH:  echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.zshrc'
 
 grep -q '^QN_MODEL=""' "$CONF/env" && echo "Done. For a local model set QN_MODEL in $CONF/env; for a cloud model run: qn login <provider>" || say "Done. Run: qn"

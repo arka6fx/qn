@@ -63,7 +63,7 @@ Example entry for a server on another port or machine, in `~/.pi/agent/models.js
 
 ## Install
 
-Needs macOS on Apple Silicon, Homebrew, Node 22+ and Python 3.11-3.13. For local models, a GGUF that fits in memory (file size plus about 3 GB, under two thirds of your RAM). For cloud models, an account with the provider.
+Needs macOS on Apple Silicon, Homebrew, Node 22+ and Python 3.11-3.13. Rust (from [rustup](https://rustup.rs)) is optional: with it the installer builds the Rust launcher, without it the zsh one is used. For local models, a GGUF that fits in memory (file size plus about 3 GB, under two thirds of your RAM). For cloud models, an account with the provider.
 
 ```bash
 git clone https://github.com/arka6fx/qn.git && cd qn
@@ -77,17 +77,27 @@ The installer pins versions (Pi, Qwen Code, a SearXNG commit), installs npm pack
 
 With a 27B Qwen model at 3-bit (12 GB file): about 14-18 tokens/s generating, about 280 tokens/s reading prompts, about 15 GB in use at 64k context. A small fix-and-test task takes one to four minutes. Each extra 32k tokens of context costs about 1.1 GB.
 
+## What it's written in
+
+| Part | Language | Why |
+| --- | --- | --- |
+| Launcher (`launcher/`) | Rust, one small dependency (`libc`) | Starts and supervises the model server and search in their own process groups, handles Ctrl-C and closed terminals, and always cleans up. A 400 KB binary that starts instantly |
+| Agent add-ons (`config/pi/extensions/`) | TypeScript | Pi loads TypeScript extensions directly: permissions, checkpoints and `/undo`, local model discovery |
+| Commands and skills (`config/pi/prompts/`, `skills/`) | Markdown | Slash commands and skills are prompt files, easy to read and change |
+| Search MCP server (`mcp/`) | Python, standard library only | A tiny bridge from Qwen Code to SearXNG, which is itself Python |
+| Fallback launcher (`bin/qn`) | zsh | Same behaviour for machines without Rust |
+
 ## How it fits together
 
 ```
-qn ──► llama-server (127.0.0.1:8791, own process group, stopped on exit)
-   ├─► SearXNG      (127.0.0.1:8792, own process group, stopped on exit)
-   └─► Pi  ── models.json  → local llama-server (OpenAI-compatible)
-          ── mcp.json      → Context7, your servers
-          ── extensions/   → permissions, checkpoints, local models
-          ── packages      → subagents, web access, todo, questions
-          ── prompts/      → slash commands
-          ── skills/       → video-editing
+qn (Rust) ─┬─► llama-server  local GGUF only; 127.0.0.1:8791, own process group, stopped on exit
+           ├─► SearXNG       127.0.0.1:8792, own process group, stopped on exit
+           └─► Pi ─┬─ model       local, Ollama / LM Studio (found), or any cloud provider
+                   ├─ mcp.json    Context7, your servers
+                   ├─ extensions  permissions, checkpoints, local models
+                   ├─ packages    subagents, web access, todo, questions
+                   ├─ prompts/    slash commands
+                   └─ skills/     video editing
 ```
 
 ## Credits

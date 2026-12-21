@@ -1,0 +1,19 @@
+local-server model Pi supports, with private web search, permissions, compaction, MCP and subagents.
+
+  qn                       agent in the current folder (Pi), on your default model
+  qn "task"                one task, then exit (read-only unless -y)
+  qn -y "task"             one task, auto-approving edits and commands (the deny list still applies)
+  qn -m <provider/model>   pick the model: local, anthropic/..., openai/..., google/..., openrouter/...,
+                           or a server you added to ~/.pi/agent/models.json (ollama/..., lmstudio/...)
+  qn models [search]       list the models you can use right now
+  qn login <provider>      sign in or save an API key for a cloud provider (stored by Pi)
+  qn logout <provider>
+  qn doctor                check the setup and say what to fix
+  qn qwen [...]            the local model in Qwen Code instead of Pi
+  qn chat ["question"]     plain chat with the local model, no tools
+
+The local model server and the web search start only while qn is open, and stop when it exits.
+Settings: ~/.config/qn/env, or the same names in the environment:
+  QN_MODEL           path to a .gguf file (enables the local model)
+  QN_DEFAULT_MODEL   model to use when -m is not given (default: local if QN_MODEL is set)
+  QN_CTX             local context window in tokens (default 65536), or auto: the most that fits,
