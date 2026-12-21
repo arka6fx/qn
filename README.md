@@ -31,7 +31,7 @@ qn chat                  # plain chat, no tools
 Needs macOS on Apple Silicon, Homebrew, Node 22+, Python 3.11-3.13, and a GGUF model that fits in memory (model file + about 3 GB, under two thirds of your RAM is a good rule).
 
 ```bash
-git clone https://github.com/<you>/qn.git && cd qn
+git clone https://github.com/arka6fx/qn.git && cd qn
 QN_MODEL=/path/to/model.gguf ./install.sh
 qn
 ```
