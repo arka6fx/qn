@@ -62,7 +62,8 @@ if [[ ! -f "$CONF/searxng.yml" ]]; then
 fi
 if [[ ! -f "$CONF/env" ]]; then
   print -r -- "# qn settings" > "$CONF/env"
-  print -r -- "QN_MODEL=\"${QN_MODEL:-}\"   # path to your .gguf model" >> "$CONF/env"
+  print -r -- "QN_MODEL=\"${QN_MODEL:-}\"   # path to a local .gguf model (optional)" >> "$CONF/env"
+  print -r -- "# QN_DEFAULT_MODEL=anthropic/claude-sonnet-5-5   # default when -m is not given" >> "$CONF/env"
   print -r -- "QN_CTX=65536                 # context window in tokens" >> "$CONF/env"
   print -r -- "QN_THINK=2048                # thinking budget per reply, tokens" >> "$CONF/env"
 elif [[ -n "$QN_MODEL" ]]; then
@@ -88,4 +89,4 @@ mkdir -p "$HOME/.local/bin"
 ln -sf "$REPO/bin/qn" "$HOME/.local/bin/qn"
 [[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || echo 'Add ~/.local/bin to your PATH:  echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.zshrc'
 
-grep -q '^QN_MODEL=""' "$CONF/env" && echo "Set QN_MODEL in $CONF/env to your .gguf file, then run: qn" || say "Done. Run: qn"
+grep -q '^QN_MODEL=""' "$CONF/env" && echo "Done. For a local model set QN_MODEL in $CONF/env; for a cloud model run: qn login <provider>" || say "Done. Run: qn"

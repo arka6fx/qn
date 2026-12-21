@@ -1,6 +1,4 @@
 {
-  "defaultProvider": "local",
-  "defaultModel": "qwen3.8-27b-local",
   "defaultThinkingLevel": "medium",
   "cacheWarming": "off",
   "compaction": {
