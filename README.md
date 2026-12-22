@@ -96,6 +96,15 @@ Speculative decoding is on by default (`QN_SPEC=auto`): when the GGUF has a mult
 
 Reading is the slow part on a laptop, so qn keeps prompts small: the conversation stays cached between steps (only new text is read), a local model reads files 400 lines at a time (`QN_READ_LINES`), and the agent is told to search before reading. A real bug fix in a large TypeScript monorepo (find the code, change it, write a test, run it) went from 45 minutes to 19.
 
+Reliability (`python3 bench/run.py -k 3 bench/tasks/*.json`, local 27B model, 22 Dec 2026):
+
+| Task | Passes | pass^3 | Time per run |
+| --- | --- | --- | --- |
+| money-rounding: a float rounding bug, fix it like the existing code does | 3/3 | yes | 1.6-2.1 min |
+| shop-pagination: an off-by-one and a page count bug across three files | 3/3 | yes | 1.7-2.7 min |
+
+These are small tasks: they show qn finishes everyday fixes every time, not how it does on hard ones. Harder tasks go in `bench/tasks/` next.
+
 ## What it's written in
 
 | Part | Language | Why |
