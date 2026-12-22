@@ -1,6 +1,6 @@
 # qn
 
-A coding agent harness for the terminal that works with any model. Run a GGUF model locally on llama.cpp (Metal), point it at a local server like Ollama or LM Studio, or use a cloud model (Anthropic, OpenAI, Google, OpenRouter, Groq, Mistral and the others [Pi](https://github.com/earendil-works/pi) supports). The harness stays the same whichever model you pick: permissions, slash commands, compaction, memory, MCP tools, subagents and a private web search. With a local model, nothing leaves your machine and no keys are needed.
+A coding agent harness for the terminal that works with any model. Run a GGUF model locally on llama.cpp (Metal), point it at a local server like Ollama or LM Studio, or use a cloud model (Anthropic, OpenAI, Google, OpenRouter, Groq, Mistral and the others [Pi](https://github.com/earendil-works/pi) supports). The harness stays the same whichever model you pick: permissions, slash commands, compaction, memory, MCP tools, subagents and a private web search. With a local model, the model runs on your machine and no keys are needed; the web search, browsing and scraping tools still go online when the agent uses them.
 
 ```bash
 qn                                  # agent in the current folder, on your default model
@@ -14,6 +14,27 @@ qn login anthropic                  # sign in or save a key (stored by Pi, never
 qn qwen                             # the local model in Qwen Code instead of Pi
 qn chat                             # plain chat with the local model, no tools
 ```
+
+## Status
+
+qn is a personal project at version 0.6.0, used and measured on one machine (a 24 GB M5 Pro). The agent loop is [Pi](https://github.com/earendil-works/pi) and local inference is [llama.cpp](https://github.com/ggml-org/llama.cpp). This repo adds about 1,800 lines of Rust, TypeScript and Python around them (launcher, search server, git-history search, permissions, undo, the Reflexion loop, the UI), plus prompts, config, an installer and a small bench. It is built with AI coding agents; the commits carry their co-author trailers.
+
+**Measured** (details under [Local numbers](#local-numbers-on-a-24-gb-m5-pro))
+- Speculative decoding: editing went from 15 to 92 tokens/s, writing from 16 to 23-24.
+- Two small bench tasks, three runs each: 6 of 6 passed.
+- One real bug fix in a large TypeScript monorepo took 19 minutes, down from 45. A single run, not a benchmark.
+
+**Checked, not measured**
+- The browser, scraping, file, code-graph and token-saving tools ran through the local model.
+- The banner, spinner, collapsed thinking and permission prompt were checked in a virtual terminal.
+- Unit tests cover parts of the three Rust programs. `scripts/check.sh` runs them with clippy, syntax checks and a secret-pattern scan.
+
+**Not tested yet**
+- The three harder bench tasks have no results. Their checks fail on the starting code and pass on a reference fix, which shows the tasks are sound, not that qn solves them.
+- Unloading the idle model (`QN_IDLE`) has not been tried with a real model.
+- Cloud models have not been run.
+- The TypeScript extensions have no automated tests.
+- Nothing measures whether Reflexion or git-history search makes the agent succeed more often.
 
 ## Choosing a model
 
@@ -94,7 +115,7 @@ With a 27B Qwen model at 3-bit (12 GB file), about 15 GB in use at 64k context:
 
 Speculative decoding is on by default (`QN_SPEC=auto`): when the GGUF has a multi-token-prediction head (`nextn` tensors), llama.cpp uses it to draft 3 tokens a step (71-100% accepted), and n-gram drafting copies text already in the context. No second model is downloaded.
 
-The local model is unloaded after 5 quiet minutes (`QN_IDLE=300`; `0` keeps it loaded), so a chat left open doesn't hold ~12 GB of memory. The next message loads it again, which takes a few seconds. The model server, web search and everything else qn starts are stopped when qn exits.
+The local model is unloaded after 5 quiet minutes (`QN_IDLE=300`; `0` keeps it loaded), so a chat left open doesn't hold ~12 GB of memory. The next message loads it again. This uses llama.cpp's sleep mode and has not been tried live yet. The model server, web search and everything else qn starts are stopped when qn exits.
 
 Reading is the slow part on a laptop, so qn keeps prompts small: the conversation stays cached between steps (only new text is read), a local model reads files 400 lines at a time (`QN_READ_LINES`), and the agent is told to search before reading. A real bug fix in a large TypeScript monorepo (find the code, change it, write a test, run it) went from 45 minutes to 19.
 
@@ -105,7 +126,7 @@ Reliability (`python3 bench/run.py -k 3 bench/tasks/*.json`, local 27B model, 22
 | money-rounding: a float rounding bug, fix it like the existing code does | 3/3 | yes | 1.6-2.1 min |
 | shop-pagination: an off-by-one and a page count bug across three files | 3/3 | yes | 1.7-2.7 min |
 
-These are small tasks: they show qn finishes everyday fixes every time, not how it does on hard ones. Harder tasks go in `bench/tasks/` next.
+These are two small tasks with three runs each: they say little about how qn does on hard ones. Three harder tasks are in `bench/tasks/` and have not been run to completion.
 
 ## What it's written in
 
