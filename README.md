@@ -94,6 +94,8 @@ With a 27B Qwen model at 3-bit (12 GB file), about 15 GB in use at 64k context:
 
 Speculative decoding is on by default (`QN_SPEC=auto`): when the GGUF has a multi-token-prediction head (`nextn` tensors), llama.cpp uses it to draft 3 tokens a step (71-100% accepted), and n-gram drafting copies text already in the context. No second model is downloaded.
 
+The local model is unloaded after 5 quiet minutes (`QN_IDLE=300`; `0` keeps it loaded), so a chat left open doesn't hold ~12 GB of memory. The next message loads it again, which takes a few seconds. The model server, web search and everything else qn starts are stopped when qn exits.
+
 Reading is the slow part on a laptop, so qn keeps prompts small: the conversation stays cached between steps (only new text is read), a local model reads files 400 lines at a time (`QN_READ_LINES`), and the agent is told to search before reading. A real bug fix in a large TypeScript monorepo (find the code, change it, write a test, run it) went from 45 minutes to 19.
 
 Reliability (`python3 bench/run.py -k 3 bench/tasks/*.json`, local 27B model, 22 Dec 2026):

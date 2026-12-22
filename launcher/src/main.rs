@@ -445,6 +445,11 @@ fn main() -> ExitCode {
             cmd.args(["-c", &ctx]);
         }
         cmd.args(["-np", "1", "-ctk", "q8_0", "-ctv", "q8_0", "--host", "127.0.0.1", "--port", &PORT.to_string(), "-a", "local"]);
+        // Unload the model after QN_IDLE quiet seconds (default 300) so an open but idle chat keeps the Mac light;
+        // the next message loads it again. 0 keeps it loaded.
+        if let Some(idle) = idle_seconds(s.get_nonempty("QN_IDLE").as_deref()) {
+            cmd.args(["--sleep-idle-seconds", &idle.to_string()]);
+        }
         let spec = speculation(s.get_nonempty("QN_SPEC").as_deref(), gguf.as_deref());
         if spec != "none" {
             cmd.args(["--spec-type", &spec]);
@@ -553,6 +558,14 @@ fn speculation(choice: Option<&str>, gguf: Option<&Path>) -> String {
 }
 
 /// True when the GGUF's tensor table (in its first 64 MB) names an MTP ("nextn") layer.
+fn idle_seconds(choice: Option<&str>) -> Option<u64> {
+    match choice.map(|c| c.trim().parse::<u64>()) {
+        None | Some(Err(_)) => Some(300),
+        Some(Ok(0)) => None,
+        Some(Ok(n)) => Some(n),
+    }
+}
+
 fn has_mtp_head(path: &Path) -> bool {
     let Ok(f) = fs::File::open(path) else { return false };
     let mut head = Vec::with_capacity(1 << 20);
@@ -565,6 +578,14 @@ fn has_mtp_head(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picks_idle_timeout() {
+        assert_eq!(idle_seconds(None), Some(300));
+        assert_eq!(idle_seconds(Some("120")), Some(120));
+        assert_eq!(idle_seconds(Some("0")), None);
+        assert_eq!(idle_seconds(Some("soon")), Some(300));
+    }
 
     #[test]
     fn picks_speculation() {

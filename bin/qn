@@ -20,6 +20,7 @@
 #   QN_DEFAULT_MODEL   model to use when -m is not given (default: local if QN_MODEL is set)
 #   QN_CTX             local context window in tokens (default 65536), or auto: the most that fits,
 #                      leaving QN_FREE_GB (default 6) of memory for everything else
+#   QN_IDLE            seconds of quiet before the local model is unloaded (default 300; 0 = never)
 #   QN_SPEC            speculative decoding: auto (default), none, or llama.cpp --spec-type values
 #   QN_THINK           local thinking budget per reply in tokens (default 1024)
 #   QN_REASONING=0     for local models without a thinking mode
@@ -130,6 +131,9 @@ if (( LOCAL )); then
     if head -c 67108864 "$GGUF" | LC_ALL=C grep -aq '\.nextn'; then spec="draft-mtp,ngram-mod"; else spec="ngram-mod"; fi
   fi
   spec_args=(); [[ "$spec" != none ]] && spec_args=(--spec-type "$spec")
+  # Unload the model after QN_IDLE quiet seconds so an idle chat keeps the Mac light; the next message reloads it.
+  idle="${QN_IDLE:-300}"; [[ "$idle" == <-> ]] || idle=300
+  [[ "$idle" != 0 ]] && spec_args+=(--sleep-idle-seconds "$idle")
   perl -e 'setpgrp(0, 0); exec @ARGV or die "exec: $!"' llama-server "${model_args[@]}" "${ctx_args[@]}" "${spec_args[@]}" -np 1 \
     -ctk q8_0 -ctv q8_0 --host 127.0.0.1 --port $PORT -a local >"$STATE/server.log" 2>&1 &!
   SERVER=$!
