@@ -445,6 +445,10 @@ fn main() -> ExitCode {
             cmd.args(["-c", &ctx]);
         }
         cmd.args(["-np", "1", "-ctk", "q8_0", "-ctv", "q8_0", "--host", "127.0.0.1", "--port", &PORT.to_string(), "-a", "local"]);
+        let spec = speculation(s.get_nonempty("QN_SPEC").as_deref(), gguf.as_deref());
+        if spec != "none" {
+            cmd.args(["--spec-type", &spec]);
+        }
         let pid = services.spawn(cmd, &p.state.join("server.log")).unwrap_or_else(|e| die(format!("cannot start llama-server: {e}")));
         server = Some(pid);
         let name = gguf.as_ref().and_then(|g| g.file_stem()).unwrap_or_default().to_string_lossy().into_owned();
@@ -538,9 +542,36 @@ fn main() -> ExitCode {
     ExitCode::from(code.clamp(0, 255) as u8)
 }
 
+/// Speculative decoding for the local model. QN_SPEC picks it ("none" turns it off); by default
+/// the model's own multi-token-prediction head (MTP) drafts when the GGUF has one, plus n-gram
+/// drafting from the context, which makes edits several times faster (lines are copied, not written).
+fn speculation(choice: Option<&str>, gguf: Option<&Path>) -> String {
+    if let Some(c) = choice.filter(|c| *c != "auto") {
+        return c.to_string();
+    }
+    if gguf.is_some_and(has_mtp_head) { "draft-mtp,ngram-mod".into() } else { "ngram-mod".into() }
+}
+
+/// True when the GGUF's tensor table (in its first 64 MB) names an MTP ("nextn") layer.
+fn has_mtp_head(path: &Path) -> bool {
+    let Ok(f) = fs::File::open(path) else { return false };
+    let mut head = Vec::with_capacity(1 << 20);
+    if f.take(64 << 20).read_to_end(&mut head).is_err() {
+        return false;
+    }
+    head.windows(6).any(|w| w == b".nextn")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picks_speculation() {
+        assert_eq!(speculation(Some("none"), None), "none");
+        assert_eq!(speculation(Some("auto"), None), "ngram-mod");
+        assert_eq!(speculation(None, None), "ngram-mod");
+    }
 
     #[test]
     fn reads_env_file() {

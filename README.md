@@ -81,14 +81,24 @@ The installer pins versions (Pi, Qwen Code, every MCP server, a SearXNG commit),
 
 ## Local numbers on a 24 GB M5 Pro
 
-With a 27B Qwen model at 3-bit (12 GB file): about 14-18 tokens/s generating, about 280 tokens/s reading prompts, about 15 GB in use at 64k context. A small fix-and-test task takes one to four minutes. Each extra 32k tokens of context costs about 1.1 GB.
+With a 27B Qwen model at 3-bit (12 GB file), about 15 GB in use at 64k context:
+
+| | Before | With speculative decoding |
+| --- | --- | --- |
+| Writing new code | 16 tokens/s | 23-24 tokens/s |
+| Editing code (copying unchanged lines) | 15 tokens/s | 92 tokens/s |
+| Reading prompts | about 210 tokens/s | same |
+
+Speculative decoding is on by default (`QN_SPEC=auto`): when the GGUF has a multi-token-prediction head (`nextn` tensors), llama.cpp uses it to draft 3 tokens a step (71-100% accepted), and n-gram drafting copies text already in the context. No second model is downloaded.
+
+Reading is the slow part on a laptop, so qn keeps prompts small: the conversation stays cached between steps (only new text is read), a local model reads files 400 lines at a time (`QN_READ_LINES`), and the agent is told to search before reading. A real bug fix in a large TypeScript monorepo (find the code, change it, write a test, run it) went from 45 minutes to 19.
 
 ## What it's written in
 
 | Part | Language | Why |
 | --- | --- | --- |
 | Launcher (`launcher/`) | Rust, one small dependency (`libc`) | Starts and supervises the model server and search in their own process groups, handles Ctrl-C and closed terminals, and always cleans up. A 400 KB binary that starts instantly |
-| Agent add-ons (`config/pi/extensions/`) | TypeScript | Pi loads TypeScript extensions directly: permissions, checkpoints and `/undo`, local model discovery, RTK token saving |
+| Agent add-ons (`config/pi/extensions/`) | TypeScript | Pi loads TypeScript extensions directly: permissions, checkpoints and `/undo`, local model discovery, RTK token saving, smaller reads, the QN look |
 | Commands and skills (`config/pi/prompts/`, `skills/`) | Markdown | Slash commands and skills are prompt files, easy to read and change |
 | Web search server (`search-mcp/`) | Rust, one dependency (`serde_json`) | MCP over stdio for Qwen Code: about 400 KB, starts instantly, no Python needed |
 | Scraping server (`mcp/`) | Python | Wraps Crawl4AI, which is a Python library; `mcp/websearch_mcp.py` is the search fallback without Rust |

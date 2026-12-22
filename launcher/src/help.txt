@@ -17,3 +17,5 @@ Settings: ~/.config/qn/env, or the same names in the environment:
   QN_MODEL           path to a .gguf file (enables the local model)
   QN_DEFAULT_MODEL   model to use when -m is not given (default: local if QN_MODEL is set)
   QN_CTX             local context window in tokens (default 65536), or auto: the most that fits,
+  QN_SPEC            speculative decoding: auto (the model's MTP head if it has one, plus n-gram),
+                     none, or llama.cpp --spec-type values

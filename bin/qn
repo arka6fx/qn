@@ -20,6 +20,7 @@
 #   QN_DEFAULT_MODEL   model to use when -m is not given (default: local if QN_MODEL is set)
 #   QN_CTX             local context window in tokens (default 65536), or auto: the most that fits,
 #                      leaving QN_FREE_GB (default 6) of memory for everything else
+#   QN_SPEC            speculative decoding: auto (default), none, or llama.cpp --spec-type values
 #   QN_THINK           local thinking budget per reply in tokens (default 1024)
 #   QN_REASONING=0     for local models without a thinking mode
 
@@ -123,7 +124,13 @@ if (( LOCAL )); then
   pgrep -qf 'llama-(cli|server) .*-m ' && die "a local model is already running in another tab. Close it first (two copies rarely fit in memory)."
   if [[ "$CTX" == auto ]]; then ctx_args=(--fit on --fit-target $(( ${QN_FREE_GB:-6} * 1024 )) --fit-ctx 8192)
   else ctx_args=(-c "$CTX"); fi
-  perl -e 'setpgrp(0, 0); exec @ARGV or die "exec: $!"' llama-server "${model_args[@]}" "${ctx_args[@]}" -np 1 \
+  # Speculative decoding: the model's own MTP head when it has one, plus n-gram drafting (QN_SPEC overrides; none = off).
+  spec="${QN_SPEC:-auto}"
+  if [[ "$spec" == auto ]]; then
+    if head -c 67108864 "$GGUF" | LC_ALL=C grep -aq '\.nextn'; then spec="draft-mtp,ngram-mod"; else spec="ngram-mod"; fi
+  fi
+  spec_args=(); [[ "$spec" != none ]] && spec_args=(--spec-type "$spec")
+  perl -e 'setpgrp(0, 0); exec @ARGV or die "exec: $!"' llama-server "${model_args[@]}" "${ctx_args[@]}" "${spec_args[@]}" -np 1 \
     -ctk q8_0 -ctv q8_0 --host 127.0.0.1 --port $PORT -a local >"$STATE/server.log" 2>&1 &!
   SERVER=$!
   export QN_LOCAL_URL="http://127.0.0.1:$PORT/v1" QN_LOCAL_ID=local QN_LOCAL_NAME="${GGUF:t:r}"
