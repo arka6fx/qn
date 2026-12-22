@@ -53,6 +53,9 @@ Example entry for a server on another port or machine, in `~/.pi/agent/models.js
 | Permissions | Claude Code-style gate: reads run freely; edits and commands ask (yes / always this session / no); a deny list blocks secrets files, `sudo`, force pushes and wiping folders; `/mode ask\|edits\|yolo`; a decision log without contents |
 | Slash commands | Pi's built-ins plus `/init`, `/plan`, `/review`, `/security-review`, `/commit`, `/test`, `/fix`, `/explain`, `/pr`, `/undo`, `/checkpoints`, `/mode`, `/tokens`, `/todos`, `/websearch`, `/mcp` and the subagent commands (about 50) |
 | Looks like | A QN banner, a pulsing star while it works with rotating words (Galloping, Beep-booping…), a timer and the tool it is running; thinking collapsed into one "∴ Thinking" line, opened with ctrl+t; tool output opened with ctrl+o |
+| Reflexion | `/green <test command>`: run the tests; on failure the agent writes a reflection on why, fixes, and qn reruns them (up to 4 attempts), each attempt seeing the earlier reflections. When they pass, a one-line lesson is kept for that folder and shown to the agent in later sessions (`/lessons`). After Shinn et al., *Reflexion*, NeurIPS 2023 |
+| Git history | A `git_history` tool: BM25 search over past commits (messages and touched files) so the agent follows how the repository already solved similar problems. Rust, no keys. Idea from Noah Shinn's gcl and gitm |
+| Reliability bench | `python3 bench/run.py -k 3 bench/tasks/*.json`: each task runs k times in a fresh folder with a hidden check; reports pass^k (passes every time), the tau-bench measure |
 | Planning | A live todo list the model keeps ([rpiv-todo](https://github.com/juicesharp/rpiv-mono)) and structured multiple-choice questions when it needs your decision ([rpiv-ask-user-question](https://github.com/juicesharp/rpiv-mono)) |
 | Subagents | [pi-subagents](https://github.com/nicobailon/pi-subagents): delegate to focused child agents, in the foreground or background |
 | Web search and reading | [pi-web-access](https://github.com/nicobailon/pi-web-access): search through a local [SearXNG](https://github.com/searxng/searxng) first (started and stopped with `qn`), then keyless fallbacks; read pages, PDFs and GitHub repos. Retrieval-only, no pop-up windows |
@@ -98,8 +101,9 @@ Reading is the slow part on a laptop, so qn keeps prompts small: the conversatio
 | Part | Language | Why |
 | --- | --- | --- |
 | Launcher (`launcher/`) | Rust, one small dependency (`libc`) | Starts and supervises the model server and search in their own process groups, handles Ctrl-C and closed terminals, and always cleans up. A 400 KB binary that starts instantly |
-| Agent add-ons (`config/pi/extensions/`) | TypeScript | Pi loads TypeScript extensions directly: permissions, checkpoints and `/undo`, local model discovery, RTK token saving, smaller reads, the QN look |
+| Agent add-ons (`config/pi/extensions/`) | TypeScript | Pi loads TypeScript extensions directly: permissions, checkpoints and `/undo`, local model discovery, RTK token saving, smaller reads, the QN look, Reflexion, git history |
 | Commands and skills (`config/pi/prompts/`, `skills/`) | Markdown | Slash commands and skills are prompt files, easy to read and change |
+| Git-history search (`history/`) | Rust, no dependencies | BM25 ranking over `git log` in one pass; 4,700 commits in under 4 seconds |
 | Web search server (`search-mcp/`) | Rust, one dependency (`serde_json`) | MCP over stdio for Qwen Code: about 400 KB, starts instantly, no Python needed |
 | Scraping server (`mcp/`) | Python | Wraps Crawl4AI, which is a Python library; `mcp/websearch_mcp.py` is the search fallback without Rust |
 | Bundled tools | Rust (RTK), C (code graph), TypeScript (browser, DevTools), Python (Crawl4AI, MarkItDown, SearXNG) | Each tool in the language its best open-source version is written in, each in its own process |

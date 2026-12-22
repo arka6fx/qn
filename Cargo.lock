@@ -31,10 +31,14 @@ dependencies = [
 
 [[package]]
 name = "qn"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "qn-history"
+version = "0.1.0"
 
 [[package]]
 name = "qn-search-mcp"

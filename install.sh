@@ -125,19 +125,19 @@ sed -i '' "s|~/.local/share/qn/websearch_mcp.py|$SHARE/websearch_mcp.py|" "$QWEN
 
 say "qn command"
 mkdir -p "$HOME/.local/bin"
-# The launcher and the web search server are Rust (a Cargo workspace: launcher/, search-mcp/).
+# The launcher, web search server and git-history search are Rust (a Cargo workspace: launcher/, search-mcp/, history/).
 # Without a Rust toolchain, bin/qn (zsh) and mcp/websearch_mcp.py (Python) do the same jobs.
 CARGO=$(command -v cargo || ls "$(brew --prefix rustup 2>/dev/null)/bin/cargo" 2>/dev/null || true)
 if [[ -n "$CARGO" ]] && PATH="${CARGO:h}:$PATH" "$CARGO" build -q --release --manifest-path "$REPO/Cargo.toml"; then
   ln -sf "$REPO/target/release/qn" "$HOME/.local/bin/qn"
-  cp "$REPO/target/release/qn-search-mcp" "$SHARE/qn-search-mcp"
+  cp "$REPO/target/release/qn-search-mcp" "$REPO/target/release/qn-history" "$SHARE/"
   python3 -I - "$QWEN_DIR/settings.json" "$SHARE/qn-search-mcp" <<'PY'
 import json, sys
 p, exe = sys.argv[1], sys.argv[2]
 s = json.load(open(p)); s["mcpServers"]["websearch"] = {"command": exe, "args": []}
 json.dump(s, open(p, "w"), indent=2)
 PY
-  echo "  qn: Rust launcher and Rust search server"
+  echo "  qn: Rust launcher, search server and git-history search"
 else
   ln -sf "$REPO/bin/qn" "$HOME/.local/bin/qn"
   echo "  qn: zsh launcher (install Rust from https://rustup.rs for the Rust one)"

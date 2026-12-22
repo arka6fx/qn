@@ -1,0 +1,11 @@
+[package]
+name = "qn-history"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Search a repository's git history (commit messages and the files they touched) by meaning words, BM25-ranked"
+publish = false
+
+[[bin]]
+name = "qn-history"
+path = "src/main.rs"

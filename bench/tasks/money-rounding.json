@@ -1,0 +1,6 @@
+{
+  "name": "money-rounding",
+  "setup": "git init -q && git config user.email t@example.com && git config user.name test\ncat > money.py <<'PY'\nfrom decimal import ROUND_HALF_UP, Decimal\n\n\ndef fmt_inr(amount: str) -> str:\n    # Shoppers expect 0.125 to become 0.13: round half up, on Decimal (floats can't hold 2.675).\n    return \"₹\" + str(Decimal(amount).quantize(Decimal(\"0.01\"), rounding=ROUND_HALF_UP))\n\n\ndef fmt_usd(amount: str) -> str:\n    return \"$\" + f\"{round(float(amount), 2):.2f}\"\nPY\ngit add . && git commit -qm \"feat(money): INR and USD formatting\"",
+  "prompt": "fmt_usd in money.py rounds wrong: fmt_usd(\"0.125\") gives $0.12 and fmt_usd(\"2.675\") gives $2.67; shoppers expect $0.13 and $2.68. Fix it the way this file already handles INR, and add a unittest file covering it. Run it.",
+  "check": "python3 -I - <<'PY'\nimport sys; sys.path.insert(0, \".\")\nfrom money import fmt_inr, fmt_usd\ncases = {\"10\": \"$10.00\", \"0.125\": \"$0.13\", \"2.675\": \"$2.68\", \"1.005\": \"$1.01\"}\nbad = {k: fmt_usd(k) for k, v in cases.items() if fmt_usd(k) != v}\nassert fmt_inr(\"0.125\") == \"₹0.13\"\nsys.exit(1 if bad else 0)\nPY"
+}

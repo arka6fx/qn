@@ -1,6 +1,6 @@
 [package]
 name = "qn"
-version = "0.5.0"
+version = "0.6.0"
 edition.workspace = true
 description = "qn launcher: starts the local model server and web search, runs the agent, cleans up"
 license.workspace = true

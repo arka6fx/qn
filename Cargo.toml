@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["launcher", "search-mcp"]
+members = ["launcher", "search-mcp", "history"]
 
 [workspace.package]
 edition = "2024"
