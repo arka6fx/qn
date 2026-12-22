@@ -9,7 +9,8 @@ that succeeds once in three tries is not one you can leave alone.
 
 A task file:
   {"name": "...",
-   "setup": "shell script run in an empty folder (create files, git init, or git worktree add ...)",
+   "fixture": "optional folder (next to the task file) copied into the run folder first",
+   "setup": "shell script run in the folder (create files, git init, or git worktree add ...)",
    "prompt": "what qn is asked to do",
    "check": "shell script run in the folder afterwards; exit 0 = pass"}
 Keep private tasks (replays of your own repositories) in ~/.config/qn/bench/, not in this repository.
@@ -54,7 +55,9 @@ def main():
         task = json.load(open(path)); runs = []
         for i in range(a.k):
             work = tempfile.mkdtemp(prefix="qn-bench-")
-            code, out = sh(task["setup"], work)
+            if task.get("fixture"):
+                shutil.copytree(os.path.join(os.path.dirname(os.path.abspath(path)), task["fixture"]), work, dirs_exist_ok=True)
+            code, out = sh(task.get("setup", "true"), work)
             if code: print(f"{task['name']}: setup failed\n{out}"); break
             finished, tools, secs = agent(task["prompt"], work, a.timeout, a.model)
             ok = sh(task["check"], work)[0] == 0
