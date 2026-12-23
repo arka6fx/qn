@@ -71,7 +71,7 @@ for (const [name, qn] of launchers) {
     assert.match(r.stdout, /web search missing/)
   })
 
-  test(`${name}: a one-shot task gets the local model, config settings and nothing left running`, { skip: skipLocal }, async () => {
+  test(`${name}: a one-shot task gets the local model, config settings and nothing left running`, { skip: skipLocal, timeout: 40000 }, async () => {
     const w = world({ config: "QN_REASONING=0\nQN_READ_LINES=100\n" })
     const r = run(qn, w, ["fix", "it"])
     assert.equal(r.status, 7, r.stderr)
@@ -81,7 +81,7 @@ for (const [name, qn] of launchers) {
     assert.ok(await until(() => !alive(Number(w.read("server.pid")))), "llama-server still running")
   })
 
-  test(`${name}: a model server that fails to start says why`, { skip: skipLocal }, () => {
+  test(`${name}: a model server that fails to start says why`, { skip: skipLocal, timeout: 40000 }, () => {
     const w = world({ server: "fails" })
     const r = run(qn, w, ["hi"])
     assert.equal(r.status, 1)
@@ -89,7 +89,7 @@ for (const [name, qn] of launchers) {
     assert.ok(!existsSync(join(w.home, "pi.args")))
   })
 
-  test(`${name}: an agent that cannot start does not leave the model server running`, { skip: skipLocal }, async () => {
+  test(`${name}: an agent that cannot start does not leave the model server running`, { skip: skipLocal, timeout: 40000 }, async () => {
     const w = world({ pi: "#!/nonexistent\n" })
     const r = run(qn, w, ["hi"])
     assert.notEqual(r.status, 0)
@@ -98,12 +98,12 @@ for (const [name, qn] of launchers) {
     assert.ok(await until(async () => !(await listening(8791))))
   })
 
-  test(`${name}: a busy model port is refused`, { skip: skipLocal }, async () => {
+  test(`${name}: a busy model port is refused`, { skip: skipLocal, timeout: 40000 }, async () => {
     const other = createServer().listen(8791, "127.0.0.1")
     await new Promise((r) => other.once("listening", r))
     try {
       const w = world()
-      const child = spawn(qn, ["hi"], { env: w.env, cwd: w.home })
+      const child = spawn(qn, ["hi"], { env: w.env, cwd: w.home, timeout: 15000 })
       let err = ""
       child.stderr.on("data", (d) => (err += d))
       const code = await new Promise((r) => child.on("close", r))
@@ -115,9 +115,9 @@ for (const [name, qn] of launchers) {
     }
   })
 
-  test(`${name}: kill stops the agent and the model server`, { skip: skipLocal }, async () => {
+  test(`${name}: kill stops the agent and the model server`, { skip: skipLocal, timeout: 40000 }, async () => {
     const w = world({ pi: `#!/bin/sh\ntouch "$HOME/started"\nsleep 20 & wait $!\n` })
-    const child = spawn(qn, [], { env: w.env, cwd: w.home, stdio: "ignore" })
+    const child = spawn(qn, [], { env: w.env, cwd: w.home, stdio: "ignore", timeout: 25000 })
     assert.ok(await until(() => existsSync(join(w.home, "started"))))
     child.kill("SIGTERM")
     await new Promise((r) => child.on("exit", r))
