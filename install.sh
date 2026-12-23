@@ -105,7 +105,9 @@ fi
 cp "$REPO/mcp/websearch_mcp.py" "$SHARE/websearch_mcp.py"
 
 # Pi
-for f in models.json settings.json mcp.json AGENTS.md; do place "$REPO/config/pi/$f" "$PI_DIR/$f"; done
+for f in settings.json mcp.json AGENTS.md; do place "$REPO/config/pi/$f" "$PI_DIR/$f"; done
+# models.json is where you add your own providers, so an existing one is left alone.
+[[ -f "$PI_DIR/models.json" ]] || cp "$REPO/config/pi/models.json" "$PI_DIR/models.json"
 for f in "$REPO"/config/pi/extensions/*.ts; do place "$f" "$PI_DIR/extensions/${f:t}"; done
 for f in "$REPO"/config/pi/prompts/*.md; do place "$f" "$PI_DIR/prompts/${f:t}"; done
 for d in "$REPO"/config/pi/skills/*(/); do mkdir -p "$PI_DIR/skills/${d:t}"; cp -R "$d/" "$PI_DIR/skills/${d:t}/"; done

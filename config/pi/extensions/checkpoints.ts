@@ -17,6 +17,7 @@ const MAX_CHECKPOINTS = 50;
 export default function (pi: ExtensionAPI) {
   const stack: Checkpoint[] = [];
   let current: Checkpoint | null = null;
+  const pending = new Map<string, Snapshot>(); // by tool call, until it has run
 
   pi.on("before_agent_start", async (event: any) => {
     const prompt = String(event.prompt ?? "").replace(/\s+/g, " ").trim();
@@ -35,7 +36,16 @@ export default function (pi: ExtensionAPI) {
       if (statSync(path).size > MAX_FILE) return;
       before = readFileSync(path);
     }
-    current.files.set(path, { path, before });
+    pending.set(String(event.toolCallId), { path, before });
+  });
+
+  // A call that was blocked or failed changed nothing: recording it could undo your own later edit.
+  pi.on("tool_result", async (event: any) => {
+    const snap = pending.get(String(event.toolCallId));
+    if (!snap) return;
+    pending.delete(String(event.toolCallId));
+    if (event.isError || !current || current.files.has(snap.path)) return;
+    current.files.set(snap.path, snap);
     if (!stack.includes(current)) {
       stack.push(current);
       if (stack.length > MAX_CHECKPOINTS) stack.shift();
