@@ -25,6 +25,7 @@ Settings: ~/.config/qn/env, or the same names in the environment:
   QN_READ_LINES      lines a local model reads from a file at a time (default 400; 0 = whole files)
   QN_RTK=0           do not compress shell output
   QN_REPEAT_GUARD=0  run a tool call even when it repeats the one just before
+  QN_TRIM=1          near a full context, shorten the largest tool outputs first (not yet measured)
   QN_DISCOVER=0      do not look for Ollama, LM Studio or a llama.cpp router
   QN_SPEC            speculative decoding: auto (the model's MTP head if it has one, plus n-gram),
                      none, or llama.cpp --spec-type values

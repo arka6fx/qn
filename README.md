@@ -74,6 +74,7 @@ Example entry for a server on another port or machine, in `~/.pi/agent/models.js
 | Models | Any GGUF on llama.cpp (all layers on the GPU, flash attention, 8-bit KV cache, 64k or auto-fitted context, capped thinking so small models don't loop), Ollama, LM Studio and other OpenAI-compatible servers, or any cloud provider Pi supports, by API key or account sign-in |
 | Agent loop | Pi: read, write, edit, bash, grep, find, ls; streaming; steering mid-reply; sessions as a tree (`/tree`, `/fork`, `/clone`, `/resume`) |
 | Stuck models | The same tool call twice in a row is not run again, and a third time ends the reply (`QN_REPEAT_GUARD=0` turns this off) |
+| Big outputs | With `QN_TRIM=1`, near a full context the largest tool outputs are shortened first and the model's own steps are kept. Off by default: not yet measured |
 | Undo | Every file the agent edits or writes is checkpointed per prompt; `/undo` puts the last prompt's files back, `/checkpoints` lists them |
 | Context management | Automatic compaction before the window fills, `/compact [focus]` on demand, recent turns kept verbatim |
 | Memory | `AGENTS.md` and `CLAUDE.md` from the project and its parents, plus a global `~/.pi/agent/AGENTS.md` |
