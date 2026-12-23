@@ -27,13 +27,18 @@ qn is a personal project at version 0.6.0, used and measured on one machine (a 2
 **Checked, not measured**
 - The browser, scraping, file, code-graph and token-saving tools ran through the local model.
 - The banner, spinner, collapsed thinking and permission prompt were checked in a virtual terminal.
-- Unit tests cover parts of the three Rust programs. `scripts/check.sh` runs them with clippy, syntax checks and a secret-pattern scan.
+- `scripts/check.sh` runs unit tests for the three Rust programs, clippy, syntax checks and a secret-pattern scan.
+- Tests with stand-ins, no model, cover both launchers (startup, shutdown, errors), the permission rules, `/undo` and `/green`.
+- End to end: the launcher, Pi and the add-ons run one-shot, approved, refused and blocked tool calls against a scripted stand-in for the model.
+- CI runs the installer on a fresh Apple Silicon machine, then `qn doctor` and the end-to-end tests.
 
 **Not tested yet**
 - The three harder bench tasks have no results. Their checks fail on the starting code and pass on a reference fix, which shows the tasks are sound, not that qn solves them.
 - Unloading the idle model (`QN_IDLE`) has not been tried with a real model.
 - Cloud models have not been run.
-- The TypeScript extensions have no automated tests.
+- The local-model, token-saving, read-window, git-history and UI add-ons have no automated tests.
+- `/green` and `/undo` have not been tried in a live chat with a real model.
+- A demo has not been recorded.
 - Nothing measures whether Reflexion or git-history search makes the agent succeed more often.
 
 ## Choosing a model
@@ -102,6 +107,28 @@ qn
 ```
 
 The installer pins versions (Pi, Qwen Code, every MCP server, a SearXNG commit), verifies release checksums, installs npm packages without install scripts, backs up any config it replaces, and links `~/.local/bin/qn` to this repo. Settings live in `~/.config/qn/env`.
+
+## When something goes wrong
+
+`qn doctor` checks the setup and names what to fix.
+
+| You see | Do this |
+| --- | --- |
+| `port 8791 is already in use` | Another program, or a model server left from an earlier run, has the port: `lsof -i :8791` |
+| `a local model is already running in another tab` | Close that chat first; two copies rarely fit in memory |
+| `the model server failed to start` | Read `~/.local/state/qn/server.log`. Out of memory: use a smaller quant or `QN_CTX=auto` |
+| `not a GGUF file (or still downloading)` | Check `QN_MODEL` in `~/.config/qn/env` and that the download finished |
+| `needs approval and there is no one to ask` | A one-shot `qn "task"` cannot prompt you. Use the interactive chat, or `qn -y` for a task you trust |
+| Web search does not work | Re-run `./install.sh`, then read `~/.local/state/qn/searxng.log` |
+| `SearXNG needs Python 3.11-3.13` | `brew install python@3.12`, then re-run `./install.sh` |
+
+## Updating and removing
+
+To update, `git pull` in the repo and run `./install.sh` again. It keeps your `models.json` and `~/.config/qn/env`, and saves a `.bak` of other Pi and Qwen Code files it replaces.
+
+To remove qn, delete `~/.local/bin/qn`, then the folders `~/.local/share/qn`, `~/.local/state/qn` and `~/.config/qn`, then the cloned repo. qn's settings and add-ons are in `~/.pi/agent` and `~/.qwen`, which other Pi or Qwen Code installs also use: remove only the files listed under `config/` in this repo, or restore their `.bak` copies. Homebrew packages (`llama.cpp`, `ffmpeg`, `yt-dlp`, `rtk`) stay until you `brew uninstall` them.
+
+A plan for recording a short demo is in [docs/demo.md](docs/demo.md).
 
 ## Local numbers on a 24 GB M5 Pro
 
