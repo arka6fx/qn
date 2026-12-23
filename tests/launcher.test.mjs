@@ -42,7 +42,7 @@ http.server.HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("--port") + 1])
   return { home, env, read: (f) => readFileSync(join(home, f), "utf8") }
 }
 
-const run = (qn, w, args) => spawnSync(qn, args, { env: w.env, cwd: w.home, encoding: "utf8", timeout: 30000 })
+const run = (qn, w, args) => spawnSync(qn, args, { env: w.env, cwd: w.home, encoding: "utf8", timeout: 30000, killSignal: "SIGKILL" })
 const listening = (port) => new Promise((done) => {
   const s = connect(port, "127.0.0.1", () => (s.destroy(), done(true)))
   s.on("error", () => done(false))
@@ -103,7 +103,7 @@ for (const [name, qn] of launchers) {
     await new Promise((r) => other.once("listening", r))
     try {
       const w = world()
-      const child = spawn(qn, ["hi"], { env: w.env, cwd: w.home, timeout: 15000 })
+      const child = spawn(qn, ["hi"], { env: w.env, cwd: w.home, timeout: 15000, killSignal: "SIGKILL" })
       let err = ""
       child.stderr.on("data", (d) => (err += d))
       const code = await new Promise((r) => child.on("close", r))
@@ -117,7 +117,7 @@ for (const [name, qn] of launchers) {
 
   test(`${name}: kill stops the agent and the model server`, { skip: skipLocal, timeout: 40000 }, async () => {
     const w = world({ pi: `#!/bin/sh\ntouch "$HOME/started"\nsleep 20 & wait $!\n` })
-    const child = spawn(qn, [], { env: w.env, cwd: w.home, stdio: "ignore", timeout: 25000 })
+    const child = spawn(qn, [], { env: w.env, cwd: w.home, stdio: "ignore", timeout: 25000, killSignal: "SIGKILL" })
     assert.ok(await until(() => existsSync(join(w.home, "started"))))
     child.kill("SIGTERM")
     await new Promise((r) => child.on("exit", r))

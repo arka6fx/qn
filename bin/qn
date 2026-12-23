@@ -152,7 +152,7 @@ fi
 
 if (( LOCAL )); then
   printf 'Loading model...'
-  until curl -sf -o /dev/null "http://127.0.0.1:$PORT/health"; do
+  until curl -sf -m 3 -o /dev/null "http://127.0.0.1:$PORT/health"; do
     kill -0 $SERVER 2>/dev/null || { printf '\n'; tail -5 "$STATE/server.log" >&2; die "the model server failed to start (log: $STATE/server.log)"; }
     sleep 0.5
   done
