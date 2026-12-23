@@ -26,11 +26,11 @@
 #   QN_REASONING=0     for local models without a thinking mode
 
 # The config file fills in only what the environment does not set.
-_keep=(); for v in QN_MODEL QN_DEFAULT_MODEL QN_CTX QN_THINK QN_REASONING QN_FREE_GB QN_IDLE QN_SPEC QN_READ_LINES QN_RTK QN_DISCOVER QN_REPEAT_GUARD QN_TRIM; do [[ -v $v ]] && _keep+=("$v=${(P)v}"); done
+_keep=(); for v in QN_MODEL QN_DEFAULT_MODEL QN_CTX QN_THINK QN_REASONING QN_FREE_GB QN_IDLE QN_SPEC QN_READ_LINES QN_RTK QN_DISCOVER QN_REPEAT_GUARD QN_TRIM QN_DIAGNOSE; do [[ -v $v ]] && _keep+=("$v=${(P)v}"); done
 [[ -f "$HOME/.config/qn/env" ]] && source "$HOME/.config/qn/env"
 for kv in "${_keep[@]}"; do typeset -g "$kv"; done
 # The agent's add-ons read these from the environment.
-for v in QN_REASONING QN_READ_LINES QN_RTK QN_DISCOVER QN_REPEAT_GUARD QN_TRIM; do [[ -v $v ]] && export $v; done
+for v in QN_REASONING QN_READ_LINES QN_RTK QN_DISCOVER QN_REPEAT_GUARD QN_TRIM QN_DIAGNOSE; do [[ -v $v ]] && export $v; done
 GGUF="${QN_MODEL:-}"
 CTX="${QN_CTX:-65536}"
 THINK="${QN_THINK:-1024}"

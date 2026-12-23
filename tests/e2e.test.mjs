@@ -16,6 +16,7 @@ const qn = existsSync(built) ? built : join(root, "bin/qn")
 
 /** An OpenAI-style model that asks for each tool call in turn, then answers "done". */
 async function model(calls, { fail = false } = {}) {
+  const diagnosis = "made-up diagnosis"
   const seen = []
   const server = createServer((req, res) => {
     let body = ""
@@ -25,10 +26,11 @@ async function model(calls, { fail = false } = {}) {
       if (fail) return res.writeHead(400, { "content-type": "application/json" }).end('{"error":{"message":"the model broke"}}')
       const messages = JSON.parse(body).messages
       seen.push(body)
-      const call = calls[messages.filter((m) => m.role === "tool").length]
+      const asked = body.includes("You diagnose a failed step")
+      const call = !asked && calls[messages.filter((m) => m.role === "tool").length]
       const delta = call
         ? { tool_calls: [{ index: 0, id: `call_${seen.length}`, type: "function", function: { name: call[0], arguments: JSON.stringify(call[1]) } }] }
-        : { content: "done" }
+        : { content: asked ? diagnosis : "done" }
       res.writeHead(200, { "content-type": "text/event-stream" })
       const chunk = (choice) => res.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, ...choice }] })}\n\n`)
       chunk({ delta: { role: "assistant", ...delta }, finish_reason: null })
@@ -40,7 +42,7 @@ async function model(calls, { fail = false } = {}) {
   return { server, seen, url: `http://127.0.0.1:${server.address().port}/v1` }
 }
 
-async function run(calls, args, options) {
+async function run(calls, args, options, extraEnv = {}) {
   const m = await model(calls, options)
   const home = mkdtempSync(join(tmpdir(), "qn-e2e-")), work = join(home, "work"), agent = join(home, ".pi/agent")
   for (const d of [work, agent, join(home, ".local/share/qn")]) mkdirSync(d, { recursive: true })
@@ -48,7 +50,7 @@ async function run(calls, args, options) {
   cpSync(join(root, "config/pi/extensions"), join(agent, "extensions"), { recursive: true })
   writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: m.url, api: "openai-completions", apiKey: "none", models: [{ id: "m" }] } } }))
   writeFileSync(join(work, ".env"), "TOKEN=made-up-value-123\n")
-  const env = { HOME: home, PATH: process.env.PATH, QN_DISCOVER: "0", QN_RTK: "0" }
+  const env = { HOME: home, PATH: process.env.PATH, QN_DISCOVER: "0", QN_RTK: "0", ...extraEnv }
   const child = spawn(qn, ["-m", "fake/m", ...args], { cwd: work, env, stdio: ["ignore", "pipe", "pipe"], timeout: 60000, killSignal: "SIGKILL" })
   let out = "", err = ""
   child.stdout.on("data", (d) => (out += d))
@@ -102,4 +104,10 @@ test("the same call twice in a row is not run again", opts, async () => {
   const r = await run([add, add], ["-y", "count"])
   assert.equal(readFileSync(join(r.work, "count.txt"), "utf8"), "x\n")
   assert.match(r.sent, /same call as the one just before/)
+})
+
+test("with QN_DIAGNOSE=1, a failed command reaches the agent with a diagnosis", opts, async () => {
+  const r = await run([["bash", { command: "cat no-such-file" }]], ["-y", "read it"], undefined, { QN_DIAGNOSE: "1" })
+  assert.equal(r.code, 0, r.err)
+  assert.match(r.sent, /Diagnosis \(from a separate check\): made-up diagnosis/)
 })
