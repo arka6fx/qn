@@ -96,3 +96,10 @@ test("a model that returns an error is reported", opts, async () => {
   assert.match(r.out + r.err, /the model broke/)
   assert.notEqual(r.code, 0)
 })
+
+test("the same call twice in a row is not run again", opts, async () => {
+  const add = ["bash", { command: "echo x >> count.txt" }]
+  const r = await run([add, add], ["-y", "count"])
+  assert.equal(readFileSync(join(r.work, "count.txt"), "utf8"), "x\n")
+  assert.match(r.sent, /same call as the one just before/)
+})
