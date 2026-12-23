@@ -2,8 +2,10 @@
 // - Read-only tools (read, grep, find, ls) and read-only shell commands run without asking.
 // - Edits, writes and other shell commands ask first: Yes once, or "always" for this session.
 // - A deny list is always blocked: secrets files, sudo, force pushes, wiping folders.
+// - MCP tools that only look things up run freely; browser, computer and unknown servers ask.
+// This is a guard against mistakes, not a sandbox: a command you approve can do anything you can.
 // - /mode ask|edits|yolo switches how much is auto-approved (default: ask).
-import { type ExtensionAPI, isToolCallEventType } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -19,10 +21,13 @@ function log(tool: string, decision: string, key = "") {
 
 type Mode = "ask" | "edits" | "yolo";
 let mode: Mode = (["ask", "edits", "yolo"].includes(process.env.QN_MODE ?? "") ? process.env.QN_MODE : "ask") as Mode;
-const alwaysAllowed = new Set<string>(); // "bash:<first word>" or "edit" / "write"
+const alwaysAllowed = new Set<string>(); // "bash:<first word>", "edit", "write" or "mcp:<server>"
+
+// .env, .env.local, .env* ... but not the placeholder files .env.example, .env.sample, .env.template.
+const SECRET_FILE = /(^|[\s\/'"=:<(])\.env(?!\.(?:example|sample|template)(?![\w.*?-]))(\.[\w-]+)*(?=$|[\s\/'"*?;|&)<>])/;
 
 const DENY: RegExp[] = [
-  /(^|[\s/'"])\.env(\.[\w.-]+)?($|[\s'"])/, // .env, .env.local ...
+  SECRET_FILE,
   /\bsudo\b/,
   /\bgit\s+push\b.*(--force\b|\s-f\b|--force-with-lease\b)/,
   /\bgit\s+reset\s+--hard\b/,
@@ -31,26 +36,52 @@ const DENY: RegExp[] = [
   /:\(\)\s*\{\s*:\|:&\s*\};:/, // fork bomb
 ];
 
-// First words of shell commands that only read.
-const READ_ONLY = new Set([
-  "ls", "pwd", "cat", "head", "tail", "wc", "grep", "rg", "find", "which", "file", "stat",
-  "echo", "tree", "du", "df", "date", "uname", "env", "printenv", "type", "diff", "jq",
-  "ffprobe", "node", "python3", // version checks are common; anything else they do is asked below
+// Commands that only read, each with the arguments that would make it write or run something.
+const READ_ONLY = new Map<string, RegExp | null>([
+  ...["ls", "pwd", "cat", "head", "tail", "wc", "grep", "which", "stat", "echo", "du", "df", "uname", "type", "diff", "jq"].map((c) => [c, null] as const),
+  ["find", /\s-(delete|exec|execdir|ok|okdir|fls|fprint0?|fprintf)\b/],
+  ["rg", /\s--(pre|hostname-bin)\b/],
+  ["tree", /\s-o\b/],
+  ["file", /\s(-C|--compile)\b/],
+  ["date", /\s(-s|--set)\b|\s\d/],
+  ["ffprobe", /\s-o\b/],
 ]);
-const GIT_READ_ONLY = /^git\s+(status|diff|log|show|branch|remote|rev-parse|ls-files|blame)\b/;
-const VERSION_ONLY = /^\S+\s+(--version|-v|-V|version)\s*$/;
+const GIT_READ_ONLY = /^git\s+(status|diff|log|show|rev-parse|ls-files|blame)(\s|$)/;
+const GIT_LIST_ONLY = /^git\s+(branch(\s+(-a|-r|-v|-vv|--all|--list|--show-current))*|remote(\s+-v|\s+get-url\s+[\w.-]+)?)$/;
+const VERSION_ONLY = /^((node|npm|pnpm|python3?|git|cargo|rustc|brew|ffmpeg|llama-server|qn|pi)\s+(--version|-version)|(node|npm|pnpm)\s+-v|go\s+version)$/;
 
-function firstWord(cmd: string) {
-  return cmd.trim().split(/\s+/)[0] ?? "";
+export function isReadOnly(cmd: string): boolean {
+  const c = cmd.trim();
+  // Chains, substitutions, redirects and second lines ask.
+  if (/[;&|`$<>\n\r]/.test(c.replace(/2>&1|2>\/dev\/null/g, ""))) return false;
+  if (VERSION_ONLY.test(c) || GIT_LIST_ONLY.test(c)) return true;
+  if (GIT_READ_ONLY.test(c)) return !/\s--(output|ext-diff)\b/.test(c);
+  const word = c.split(/\s+/)[0] ?? "";
+  if (!READ_ONLY.has(word)) return false;
+  return !READ_ONLY.get(word)?.test(c);
 }
 
-function isReadOnly(cmd: string) {
-  const c = cmd.trim();
-  if (/[;&|`$><]/.test(c.replace(/2>&1|2>\/dev\/null/g, ""))) return false; // chains and redirects ask
-  if (GIT_READ_ONLY.test(c) || VERSION_ONLY.test(c)) return true;
-  const w = firstWord(c);
-  if (w === "node" || w === "python3") return false; // only their --version is free (above)
-  return READ_ONLY.has(w);
+// MCP servers whose tools look things up. Their tools that change something still ask.
+const LOOKUP_SERVERS = new Set(["context7", "codegraph", "boost_graph", "scrape", "files"]);
+const CHANGES = /(delete|remove|write|update|manage|create)/i;
+
+function strings(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (value && typeof value === "object") return Object.values(value).flatMap(strings);
+  return [];
+}
+
+/** Why this call is never allowed, or undefined. */
+export function denied(name: string, input: Record<string, unknown>): string | undefined {
+  if (name === "bash") {
+    const cmd = String(input.command ?? "");
+    return DENY.some((re) => re.test(cmd)) ? cmd : undefined;
+  }
+  let targets: string[] = [];
+  if (["read", "edit", "write", "ls", "grep", "find"].includes(name)) {
+    targets = strings([input.path, input.file_path, input.glob, name === "find" ? input.pattern : undefined]);
+  } else if (name.startsWith("mcp__")) targets = strings(input);
+  return targets.find((t) => SECRET_FILE.test(t));
 }
 
 export default function (pi: ExtensionAPI) {
@@ -73,28 +104,25 @@ export default function (pi: ExtensionAPI) {
   });
 
   async function decide(event: any, ctx: any): Promise<{ block: true; reason: string } | undefined> {
-    const name = event.toolName;
+    const name = String(event.toolName);
     const input = (event.input ?? {}) as Record<string, unknown>;
-    const text = JSON.stringify(input);
 
     // Deny list: always, in every mode.
-    if (name === "bash" || name === "read" || name === "edit" || name === "write") {
-      const target = String(input.command ?? input.path ?? "");
-      if (DENY.some((re) => re.test(target)) || (name !== "bash" && /(^|\/)\.env(\.|$)/.test(target))) {
-        return { block: true, reason: `Blocked by the permission rules: ${target.slice(0, 120)}` };
-      }
-    }
+    const hit = denied(name, input);
+    if (hit !== undefined) return { block: true, reason: `Blocked by the permission rules: ${hit.slice(0, 120)}` };
 
     if (["read", "grep", "find", "ls"].includes(name)) return;
     if (mode === "yolo") return;
 
+    const text = JSON.stringify(input);
+    const short = text.length > 300 ? text.slice(0, 300) + " …" : text;
     let key: string;
     let title: string;
     let detail: string;
-    if (isToolCallEventType("bash", event)) {
-      const cmd = event.input.command;
+    if (name === "bash") {
+      const cmd = String(input.command ?? "");
       if (isReadOnly(cmd)) return;
-      key = `bash:${firstWord(cmd)}`;
+      key = `bash:${cmd.trim().split(/\s+/)[0] ?? ""}`;
       title = "Run this command?";
       detail = cmd.length > 400 ? cmd.slice(0, 400) + " …" : cmd;
     } else if (name === "edit" || name === "write") {
@@ -103,18 +131,22 @@ export default function (pi: ExtensionAPI) {
       title = name === "edit" ? "Edit this file?" : "Write this file?";
       detail = String(input.path ?? "");
     } else if (name.startsWith("mcp__")) {
-      return; // MCP tools here are read-only lookups (search, docs, code graph)
+      const [, server, ...tool] = name.split("__");
+      if (LOOKUP_SERVERS.has(server) && !CHANGES.test(tool.join("__"))) return;
+      key = `mcp:${server}`;
+      title = `Allow ${server}: ${tool.join(" ")}?`;
+      detail = short;
     } else {
       key = name;
       title = `Allow ${name}?`;
-      detail = text.length > 300 ? text.slice(0, 300) + " …" : text;
+      detail = short;
     }
 
     if (alwaysAllowed.has(key)) return;
     log(name, "asking", key);
     if (!ctx.hasUI) return { block: true, reason: `${name} needs approval and there is no one to ask` };
 
-    const choice = await ctx.ui.select(`${title}\n${detail}`, ["Yes", `Yes, and don't ask again for ${key.replace("bash:", "")} this session`, "No"]);
+    const choice = await ctx.ui.select(`${title}\n${detail}`, ["Yes", `Yes, and don't ask again for ${key.replace(/^(bash|mcp):/, "")} this session`, "No"]);
     if (choice === "Yes") return;
     if (choice && choice.startsWith("Yes, and")) {
       alwaysAllowed.add(key);
