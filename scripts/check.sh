@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Fast checks for this repo: shell syntax, JSON, Python, secrets, Rust. No model, no network.
+# Fast checks for this repo: shell syntax, JSON, Python, extension tests, secrets, Rust. No model, no network.
 # Any failing check exits non-zero.
 set -e
 cd "${0:A:h}/.."
@@ -10,6 +10,8 @@ for f in config/**/*.json; do python3 -I -c "import json,sys; json.load(open(sys
 echo "ok  json"
 for f in mcp/*.py bench/run.py; do python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$f"; done
 echo "ok  python"
+node --test --test-reporter=dot tests/*.test.mjs
+echo "ok  extension tests"
 # git grep exits 1 for "no match"; 0 (found) and errors both fail. File names only, never the match.
 found=0
 git grep --untracked -lE 'sk-[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}|secret_key: "[0-9a-f]{32,}"' || found=$?
