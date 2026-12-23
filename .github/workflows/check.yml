@@ -30,5 +30,7 @@ jobs:
           qn --help
           qn doctor | tee doctor.txt
           ! grep -q 'fix' doctor.txt
+      - name: main flows with the installed agent and a stand-in model
+        run: node --test tests/e2e.test.mjs
       - name: install again (safe to re-run)
         run: ./install.sh
