@@ -74,6 +74,13 @@ export default function (pi: ExtensionAPI) {
   pi.on("agent_end", async (event: any, ctx: any) => {
     const r = run;
     if (!r?.active) return;
+    // Esc, or a model that failed to answer: stop here rather than rerun the tests and ask again.
+    const last = [...(event.messages ?? [])].reverse().find((m: any) => m?.role === "assistant");
+    if (last?.stopReason === "aborted" || last?.stopReason === "error") {
+      run = undefined;
+      ctx.ui?.notify?.(`/green stopped (${last.stopReason === "aborted" ? "interrupted" : "the model returned an error"}). Run it again to carry on.`, "warning");
+      return;
+    }
     const reflection = lastLabelled(event.messages, "Reflection", 400);
     if (reflection) r.reflections.push(reflection);
     r.lesson = lastLabelled(event.messages, "Lesson", 200) ?? r.lesson;
