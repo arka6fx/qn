@@ -6,19 +6,11 @@ on:
 permissions:
   contents: read
 jobs:
-  checks:
+  # One job, so only one macOS runner is needed (they can be scarce). A fresh Apple Silicon machine:
+  # run the checks, follow the README's install, then check what qn says about itself. No model.
+  check:
     runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: zsh scripts/check.sh
-  clean-install:
-    # A fresh Apple Silicon machine: follow the README, then check what qn says about itself. No model.
-    runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,11 +19,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: ./install.sh
-      - run: |
+      - name: checks
+        run: zsh scripts/check.sh
+      - name: clean install
+        run: ./install.sh
+      - name: installed qn answers
+        run: |
           export PATH="$HOME/.local/bin:$PATH"
           qn --version
           qn --help
           qn doctor | tee doctor.txt
           ! grep -q 'fix' doctor.txt
-      - run: ./install.sh   # safe to re-run
+      - name: install again (safe to re-run)
+        run: ./install.sh
