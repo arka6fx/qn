@@ -17,7 +17,7 @@ qn chat                             # plain chat with the local model, no tools
 
 ## Status
 
-qn is a personal project at version 0.6.0, used and measured on one machine (a 24 GB M5 Pro). The agent loop is [Pi](https://github.com/earendil-works/pi) and local inference is [llama.cpp](https://github.com/ggml-org/llama.cpp). This repo adds about 1,800 lines of Rust, TypeScript and Python around them (launcher, search server, git-history search, permissions, undo, the Reflexion loop, the UI), plus prompts, config, an installer and a small bench. It is built with AI coding agents; the commits carry their co-author trailers.
+qn is a personal project at version 0.6.0, used and measured on one machine (a 24 GB M5 Pro). The agent loop is [Pi](https://github.com/earendil-works/pi) and local inference is [llama.cpp](https://github.com/ggml-org/llama.cpp). This repo adds about 2,000 lines of Rust, TypeScript and Python around them (launcher, search server, git-history search, permissions, undo, the Reflexion loop, the UI), plus prompts, config, an installer and a small bench. It is built with AI coding agents; the commits carry their co-author trailers.
 
 **Measured** (details under [Local numbers](#local-numbers-on-a-24-gb-m5-pro))
 - Speculative decoding: editing went from 15 to 92 tokens/s, writing from 16 to 23-24.
