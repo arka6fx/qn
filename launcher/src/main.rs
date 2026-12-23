@@ -388,7 +388,7 @@ fn main() -> ExitCode {
     let local = agent != Agent::Pi || matches!(&want, Some(w) if w == "local" || w.starts_with("local/"));
     unsafe { env::set_var("QN_VERSION", env!("CARGO_PKG_VERSION")) };
     // The agent's add-ons read these from the environment, so pass on what the config file says.
-    for key in ["QN_REASONING", "QN_READ_LINES", "QN_RTK", "QN_DISCOVER", "QN_REPEAT_GUARD"] {
+    for key in ["QN_REASONING", "QN_READ_LINES", "QN_RTK", "QN_DISCOVER", "QN_REPEAT_GUARD", "QN_TRIM"] {
         if let Some(v) = s.get(key) {
             unsafe { env::set_var(key, v) };
         }
