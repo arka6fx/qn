@@ -22,7 +22,11 @@ if [[ -n "$CARGO" ]]; then
   export PATH="${CARGO:h}:$PATH"
   cargo test -q --release --workspace
   cargo clippy -q --release --workspace -- -D warnings
-  echo "ok  rust (tests, clippy)"
+  cargo build -q --release --workspace
+  echo "ok  rust (tests, clippy, build)"
 else
   echo "skip  rust (no cargo)"
 fi
+# After the build: the launcher tests drive the Rust binary and the zsh fallback. No model.
+node --test --test-reporter=dot tests/*.test.mjs
+echo "ok  node tests"

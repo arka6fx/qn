@@ -241,7 +241,11 @@ impl Drop for Services {
 
 fn doctor(s: &Settings, p: &Paths) -> ExitCode {
     let ok = |m: String| println!("  \x1b[32mok\x1b[0m   {m}");
-    let fix = |m: String| println!("  \x1b[31mfix\x1b[0m  {m}");
+    let broken = std::cell::Cell::new(false); // something to fix: doctor exits 1
+    let fix = |m: String| {
+        broken.set(true);
+        println!("  \x1b[31mfix\x1b[0m  {m}")
+    };
     let note = |m: String| println!("  \x1b[33m--\x1b[0m   {m}");
     let run = |cmd: &str, args: &[&str]| -> Option<String> {
         let o = Command::new(cmd).args(args).stderr(Stdio::piped()).output().ok()?;
@@ -312,7 +316,7 @@ fn doctor(s: &Settings, p: &Paths) -> ExitCode {
     }
     let default = s.get_nonempty("QN_DEFAULT_MODEL").unwrap_or_else(|| if s.get_nonempty("QN_MODEL").is_some() { "local".into() } else { "none set".into() });
     ok(format!("default model: {default}"));
-    ExitCode::SUCCESS
+    if broken.get() { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
 // ---- main --------------------------------------------------------------------------------------
@@ -374,7 +378,7 @@ fn main() -> ExitCode {
     while let Some(a) = it.next() {
         match a.as_str() {
             "-y" => yes = true,
-            "-m" | "--model" => want = it.next(),
+            "-m" | "--model" => want = Some(it.next().unwrap_or_else(|| die("-m needs a model, e.g. -m local or -m ollama/qwen3-coder"))),
             _ if a.starts_with("--model=") => want = Some(a["--model=".len()..].to_string()),
             _ => rest.push(a),
         }
@@ -383,6 +387,12 @@ fn main() -> ExitCode {
     let mut want = want.or_else(|| s.get_nonempty("QN_DEFAULT_MODEL")).or_else(|| gguf.as_ref().map(|_| "local".into()));
     let local = agent != Agent::Pi || matches!(&want, Some(w) if w == "local" || w.starts_with("local/"));
     unsafe { env::set_var("QN_VERSION", env!("CARGO_PKG_VERSION")) };
+    // The agent's add-ons read these from the environment, so pass on what the config file says.
+    for key in ["QN_REASONING", "QN_READ_LINES", "QN_RTK", "QN_DISCOVER"] {
+        if let Some(v) = s.get(key) {
+            unsafe { env::set_var(key, v) };
+        }
+    }
     if yes {
         unsafe { env::set_var("QN_MODE", "yolo") };
     }
@@ -434,6 +444,10 @@ fn main() -> ExitCode {
     if local {
         if model_running() {
             die("a local model is already running in another tab. Close it first (two copies rarely fit in memory).");
+        }
+        // Whatever already listens there would answer our health check and get the agent's prompts.
+        if TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], PORT)), Duration::from_millis(400)).is_ok() {
+            die(format!("port {PORT} is already in use by another program. Stop it first (see: lsof -i :{PORT})."));
         }
         let ctx = s.get_nonempty("QN_CTX").unwrap_or_else(|| DEFAULT_CTX.into());
         let mut cmd = Command::new("llama-server");
@@ -487,6 +501,7 @@ fn main() -> ExitCode {
                 for l in log.lines().rev().take(5).collect::<Vec<_>>().into_iter().rev() {
                     eprintln!("{l}");
                 }
+                drop(services); // die() exits at once, so stop what we started first
                 die(format!("the model server failed to start (log: {})", p.state.join("server.log").display()));
             }
             sleep(Duration::from_millis(300));
@@ -520,7 +535,10 @@ fn main() -> ExitCode {
     default_signals(&mut cmd);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
-        Err(e) => die(format!("cannot start the agent: {e}")),
+        Err(e) => {
+            drop(services);
+            die(format!("cannot start the agent: {e}"))
+        }
     };
     let code = loop {
         match child.try_wait() {

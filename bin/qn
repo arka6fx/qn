@@ -26,9 +26,11 @@
 #   QN_REASONING=0     for local models without a thinking mode
 
 # The config file fills in only what the environment does not set.
-_keep=(); for v in QN_MODEL QN_DEFAULT_MODEL QN_CTX QN_THINK QN_REASONING QN_FREE_GB; do [[ -v $v ]] && _keep+=("$v=${(P)v}"); done
+_keep=(); for v in QN_MODEL QN_DEFAULT_MODEL QN_CTX QN_THINK QN_REASONING QN_FREE_GB QN_IDLE QN_SPEC QN_READ_LINES QN_RTK QN_DISCOVER; do [[ -v $v ]] && _keep+=("$v=${(P)v}"); done
 [[ -f "$HOME/.config/qn/env" ]] && source "$HOME/.config/qn/env"
 for kv in "${_keep[@]}"; do typeset -g "$kv"; done
+# The agent's add-ons read these from the environment.
+for v in QN_REASONING QN_READ_LINES QN_RTK QN_DISCOVER; do [[ -v $v ]] && export $v; done
 GGUF="${QN_MODEL:-}"
 CTX="${QN_CTX:-65536}"
 THINK="${QN_THINK:-1024}"
@@ -49,8 +51,9 @@ case "$1" in
   login)  shift; [[ -n "$1" ]] || die "usage: qn login <provider>   (e.g. anthropic, openai, google, openrouter)"; exec "$PI" auth login "$@" ;;
   logout) shift; exec "$PI" auth logout "$@" ;;
   doctor)
-    ok() { print -P "  %F{green}ok%f   $*"; }; bad() { print -P "  %F{red}fix%f  $*"; }; note() { print -P "  %F{yellow}--%f   $*"; }
+    ok() { print -P "  %F{green}ok%f   $*"; }; note() { print -P "  %F{yellow}--%f   $*"; }
     echo "qn doctor"
+    broken=0; bad() { broken=1; print -P "  %F{red}fix%f  $*"; }
     command -v node >/dev/null && (( ${$(node -p 'process.versions.node.split(".")[0]')} >= 22 )) && ok "node $(node -v)" || bad "Node 22+ needed"
     [[ -x "$PI" ]] && ok "Pi $("$PI" --version 2>/dev/null)" || bad "Pi missing: run install.sh"
     command -v llama-server >/dev/null && ok "llama.cpp $(llama-server --version 2>&1 | head -1 | cut -d' ' -f2)" || note "llama.cpp not installed (only needed for local GGUF models)"
@@ -66,7 +69,7 @@ case "$1" in
     signed=$(cd /tmp && "$PI" --list-models 2>/dev/null | awk '$1!="provider" && $1!="local" && NF>=5 && $1 ~ /^[a-z0-9._-]+$/ && $5 ~ /^(yes|no)$/ {print $1}' | sort -u | tr '\n' ' ')
     [[ -n "$signed" ]] && ok "cloud and server providers ready: $signed" || note "no cloud provider signed in (qn login <provider>)"
     [[ -n "$QN_DEFAULT_MODEL" ]] && ok "default model: $QN_DEFAULT_MODEL" || ok "default model: $([[ -n "$GGUF" ]] && echo local || echo 'none set')"
-    exit 0 ;;
+    exit $broken ;;
 esac
 
 # ---- work out which model and agent ---------------------------------------------
@@ -76,7 +79,7 @@ elif [[ "$1" == qwen ]]; then AGENT=qwen; shift; fi
 while (( $# )); do
   case "$1" in
     -y) YES=1 ;;
-    -m|--model) WANT="$2"; shift ;;
+    -m|--model) [[ -n "$2" ]] || die "-m needs a model, e.g. -m local or -m ollama/qwen3-coder"; WANT="$2"; shift ;;
     --model=*) WANT="${1#--model=}" ;;
     *) args+=("$1") ;;
   esac
@@ -123,6 +126,8 @@ trap ':' INT     # Ctrl-C belongs to the agent (it cancels a reply there)
 
 if (( LOCAL )); then
   pgrep -qf 'llama-(cli|server) .*-m ' && die "a local model is already running in another tab. Close it first (two copies rarely fit in memory)."
+  # Whatever already listens there would answer our health check and get the agent's prompts.
+  curl -s -o /dev/null -m 0.4 "http://127.0.0.1:$PORT/"; (( $? == 7 )) || die "port $PORT is already in use by another program. Stop it first (see: lsof -i :$PORT)."
   if [[ "$CTX" == auto ]]; then ctx_args=(--fit on --fit-target $(( ${QN_FREE_GB:-6} * 1024 )) --fit-ctx 8192)
   else ctx_args=(-c "$CTX"); fi
   # Speculative decoding: the model's own MTP head when it has one, plus n-gram drafting (QN_SPEC overrides; none = off).
