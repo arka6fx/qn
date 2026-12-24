@@ -31,6 +31,7 @@ function world({ server = "ok", config = "", pi } = {}) {
   put(join(bin, "llama-server"), server === "fails" ? "#!/bin/sh\necho 'out of memory' >&2\nexit 1\n" : `#!/usr/bin/env python3
 import http.server, os, sys
 open(${JSON.stringify(join(home, "server.pid"))}, "w").write(str(os.getpid()))
+open(${JSON.stringify(join(home, "server.args"))}, "w").write("\\n".join(sys.argv[1:]))
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
         s.send_response(200); s.end_headers(); s.wfile.write(b'{"n_ctx": 4096}')
@@ -79,6 +80,40 @@ for (const [name, qn] of launchers) {
     for (const line of ["QN_LOCAL_URL=http://127.0.0.1:8791/v1", "QN_CTX=4096", "QN_REASONING=0", "QN_READ_LINES=100"])
       assert.ok(w.read("pi.env").split("\n").includes(line), line)
     assert.ok(await until(() => !alive(Number(w.read("server.pid")))), "llama-server still running")
+  })
+
+  test(`${name}: flags set the local model's context, thinking, drafting and idle time`, { skip: skipLocal, timeout: 40000 }, () => {
+    const w = world({ config: "QN_CTX=65536\nQN_THINK=2048\n" })
+    const r = run(qn, w, ["--ctx", "8192", "--think=512", "--spec", "none", "--idle", "0", "hi", "there"])
+    assert.equal(r.status, 7, r.stderr)
+    const args = w.read("server.args").split("\n")
+    const after = (flag) => args[args.indexOf(flag) + 1]
+    assert.equal(after("-c"), "8192")
+    assert.equal(after("--reasoning-budget"), "512")
+    assert.ok(!args.includes("--spec-type") && !args.includes("--sleep-idle-seconds"), args.join(" "))
+    assert.equal(w.read("pi.args"), "--model\nlocal/local\n-p\nhi there\n")
+  })
+
+  test(`${name}: --fast shortens thinking unless --think is given`, { skip: skipLocal, timeout: 40000 }, () => {
+    const budget = (args) => {
+      const w = world({ config: "QN_THINK=2048\n" })
+      assert.equal(run(qn, w, [...args, "hi"]).status, 7)
+      const a = w.read("server.args").split("\n")
+      return a[a.indexOf("--reasoning-budget") + 1]
+    }
+    assert.equal(budget(["--fast"]), "256")
+    assert.equal(budget(["--fast", "--think", "900"]), "900")
+    assert.equal(budget([]), "2048")
+  })
+
+  test(`${name}: a flag with a bad or missing value is refused before anything starts`, () => {
+    for (const [args, message] of [[["--ctx", "big", "hi"], /--ctx needs a number of tokens or auto/], [["--think=lots"], /--think needs a number/], [["--idle"], /--idle needs a value/]]) {
+      const w = world()
+      const r = run(qn, w, args)
+      assert.equal(r.status, 1)
+      assert.match(r.stderr, message)
+      assert.ok(!existsSync(join(w.home, "server.pid")))
+    }
   })
 
   test(`${name}: a model server that fails to start says why`, { skip: skipLocal, timeout: 40000 }, () => {

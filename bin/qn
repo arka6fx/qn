@@ -7,6 +7,11 @@
 #   qn -y "task"             one task, auto-approving edits and commands (the deny list still applies)
 #   qn -m <provider/model>   pick the model: local, anthropic/..., openai/..., google/..., openrouter/...,
 #                            or a server you added to ~/.pi/agent/models.json (ollama/..., lmstudio/...)
+#   qn --fast                local model, short thinking budget (256 tokens): replies start sooner
+#   qn --ctx <n|auto>        local context window for this run        (same as QN_CTX)
+#   qn --think <n>           local thinking budget per reply, tokens  (same as QN_THINK; 0 = no thinking)
+#   qn --spec <auto|none|..> speculative decoding                     (same as QN_SPEC)
+#   qn --idle <seconds>      unload the idle local model after this   (same as QN_IDLE; 0 = never)
 #   qn models [search]       list the models you can use right now
 #   qn login <provider>      sign in or save an API key for a cloud provider (stored by Pi)
 #   qn logout <provider>
@@ -32,8 +37,6 @@ for kv in "${_keep[@]}"; do typeset -g "$kv"; done
 # The agent's add-ons read these from the environment.
 for v in QN_REASONING QN_READ_LINES QN_RTK QN_DISCOVER QN_REPEAT_GUARD QN_TRIM QN_DIAGNOSE; do [[ -v $v ]] && export $v; done
 GGUF="${QN_MODEL:-}"
-CTX="${QN_CTX:-65536}"
-THINK="${QN_THINK:-1024}"
 PORT=8791
 SHARE="$HOME/.local/share/qn"
 QWEN="$SHARE/node_modules/.bin/qwen"
@@ -73,7 +76,16 @@ case "$1" in
 esac
 
 # ---- work out which model and agent ---------------------------------------------
-YES=0; WANT=""; AGENT=pi; args=()
+YES=0; WANT=""; AGENT=pi; args=(); FAST=0; THINK_SET=0
+# Flags win over the environment and the config file: they become the same QN_ settings.
+set_flag() {
+  case "$1" in
+    --ctx)   [[ "$2" == auto || "$2" == <-> ]] || die "--ctx needs a number of tokens or auto"; QN_CTX="$2" ;;
+    --think) [[ "$2" == <-> ]] || die "--think needs a number of tokens"; QN_THINK="$2"; THINK_SET=1 ;;
+    --idle)  [[ "$2" == <-> ]] || die "--idle needs a number of seconds"; QN_IDLE="$2" ;;
+    --spec)  [[ -n "$2" ]] || die "--spec needs auto, none or llama.cpp --spec-type values"; QN_SPEC="$2" ;;
+  esac
+}
 if [[ "$1" == chat ]]; then AGENT=chat; shift
 elif [[ "$1" == qwen ]]; then AGENT=qwen; shift; fi
 while (( $# )); do
@@ -81,10 +93,16 @@ while (( $# )); do
     -y) YES=1 ;;
     -m|--model) [[ -n "$2" ]] || die "-m needs a model, e.g. -m local or -m ollama/qwen3-coder"; WANT="$2"; shift ;;
     --model=*) WANT="${1#--model=}" ;;
+    --fast) FAST=1 ;;
+    --ctx|--think|--spec|--idle) (( $# > 1 )) || die "$1 needs a value"; set_flag "$1" "$2"; shift ;;
+    --ctx=*|--think=*|--spec=*|--idle=*) set_flag "${1%%=*}" "${1#*=}" ;;
     *) args+=("$1") ;;
   esac
   shift
 done
+(( FAST && ! THINK_SET )) && QN_THINK=256   # --fast: a short thinking budget, so replies start sooner
+CTX="${QN_CTX:-65536}"
+THINK="${QN_THINK:-1024}"
 [[ -z "$WANT" ]] && WANT="${QN_DEFAULT_MODEL:-}"
 if [[ -z "$WANT" && -n "$GGUF" ]]; then WANT=local; fi
 LOCAL=0

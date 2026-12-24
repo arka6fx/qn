@@ -8,6 +8,7 @@
 //!   qn "task"                one task, then exit (read-only unless -y)
 //!   qn -y "task"             one task, auto-approving edits and commands (the deny list still applies)
 //!   qn -m <provider/model>   pick the model: local, anthropic/..., openai/..., ollama/..., lmstudio/...
+//!   qn --fast                local model with a short thinking budget; also --ctx, --think, --spec, --idle
 //!   qn models [search]       list the models you can use right now
 //!   qn login <provider>      sign in or save an API key (stored by Pi)
 //!   qn logout <provider>
@@ -34,6 +35,7 @@ const PORT: u16 = 8791;
 const SEARCH_PORT: u16 = 8792;
 const DEFAULT_CTX: &str = "65536";
 const DEFAULT_THINK: &str = "1024";
+const FAST_THINK: &str = "256"; // --fast: a short thinking budget, so replies start sooner
 
 // ---- small helpers ----------------------------------------------------------------------------
 
@@ -374,14 +376,33 @@ fn main() -> ExitCode {
         _ => Agent::Pi,
     };
     let (mut yes, mut want, mut rest) = (false, None::<String>, Vec::new());
+    let (mut fast, mut flags) = (false, Vec::<(String, String)>::new());
     let mut it = argv.into_iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "-y" => yes = true,
             "-m" | "--model" => want = Some(it.next().unwrap_or_else(|| die("-m needs a model, e.g. -m local or -m ollama/qwen3-coder"))),
             _ if a.starts_with("--model=") => want = Some(a["--model=".len()..].to_string()),
-            _ => rest.push(a),
+            "--fast" => fast = true,
+            "--ctx" | "--think" | "--spec" | "--idle" => {
+                let v = it.next().unwrap_or_else(|| die(format!("{a} needs a value")));
+                flags.push((a, v));
+            }
+            _ => match a.split_once('=') {
+                Some((k, v)) if setting_for(k).is_some() => flags.push((k.to_string(), v.to_string())),
+                _ => rest.push(a),
+            },
         }
+    }
+    // Flags win over the environment and the config file: they become the same QN_ settings.
+    if fast && !flags.iter().any(|(k, _)| k == "--think") {
+        flags.push(("--think".into(), FAST_THINK.into()));
+    }
+    for (flag, value) in &flags {
+        if let Err(e) = check_flag(flag, value) {
+            die(e);
+        }
+        unsafe { env::set_var(setting_for(flag).unwrap(), value) };
     }
     let gguf = s.get_nonempty("QN_MODEL").map(PathBuf::from);
     let mut want = want.or_else(|| s.get_nonempty("QN_DEFAULT_MODEL")).or_else(|| gguf.as_ref().map(|_| "local".into()));
@@ -565,6 +586,29 @@ fn main() -> ExitCode {
     ExitCode::from(code.clamp(0, 255) as u8)
 }
 
+/// The setting a local-model flag stands for: `qn --ctx 8192` is `QN_CTX=8192 qn`.
+fn setting_for(flag: &str) -> Option<&'static str> {
+    match flag {
+        "--ctx" => Some("QN_CTX"),
+        "--think" => Some("QN_THINK"),
+        "--spec" => Some("QN_SPEC"),
+        "--idle" => Some("QN_IDLE"),
+        _ => None,
+    }
+}
+
+/// A flag's value must make sense before a 12 GB model is loaded with it.
+fn check_flag(flag: &str, value: &str) -> Result<(), String> {
+    let number = !value.is_empty() && value.chars().all(|c| c.is_ascii_digit());
+    match flag {
+        "--ctx" if !(number || value == "auto") => Err("--ctx needs a number of tokens or auto".into()),
+        "--think" if !number => Err("--think needs a number of tokens".into()),
+        "--idle" if !number => Err("--idle needs a number of seconds".into()),
+        "--spec" if value.is_empty() => Err("--spec needs auto, none or llama.cpp --spec-type values".into()),
+        _ => Ok(()),
+    }
+}
+
 /// Speculative decoding for the local model. QN_SPEC picks it ("none" turns it off); by default
 /// the model's own multi-token-prediction head (MTP) drafts when the GGUF has one, plus n-gram
 /// drafting from the context, which makes edits several times faster (lines are copied, not written).
@@ -603,6 +647,19 @@ mod tests {
         assert_eq!(idle_seconds(Some("120")), Some(120));
         assert_eq!(idle_seconds(Some("0")), None);
         assert_eq!(idle_seconds(Some("soon")), Some(300));
+    }
+
+    #[test]
+    fn checks_flags() {
+        assert_eq!(setting_for("--ctx"), Some("QN_CTX"));
+        assert_eq!(setting_for("--colour"), None);
+        assert!(check_flag("--ctx", "8192").is_ok());
+        assert!(check_flag("--ctx", "auto").is_ok());
+        assert!(check_flag("--ctx", "big").is_err());
+        assert!(check_flag("--think", "-1").is_err());
+        assert!(check_flag("--idle", "0").is_ok());
+        assert!(check_flag("--spec", "none").is_ok());
+        assert!(check_flag("--spec", "").is_err());
     }
 
     #[test]

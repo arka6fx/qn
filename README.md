@@ -7,6 +7,8 @@ qn                                  # agent in the current folder, on your defau
 qn "explain src/app.ts"             # one task, then exit (read-only)
 qn -y "fix the failing test"        # one task, auto-approving edits and commands
 qn -m local                         # your GGUF on llama.cpp (started and stopped by qn)
+qn --fast "rename foo to bar"       # local model, short thinking: replies start sooner
+qn --ctx 16384 --think 512          # local settings for this run (also --spec, --idle)
 qn -m anthropic/claude-sonnet-5-5   # a cloud model
 qn -m ollama/qwen3-coder            # a model on a local server you added
 qn models                           # what you can use right now
@@ -38,6 +40,7 @@ qn is a personal project at version 0.6.0, used and measured on one machine (a 2
 - Cloud models have not been run.
 - The local-model, token-saving, read-window, git-history and UI add-ons have no automated tests.
 - `/green` and `/undo` have not been tried in a live chat with a real model.
+- The website skill and `/website` have not been tried with a real model. The flags are tested with a stand-in server only.
 - A demo has not been recorded.
 - Nothing measures whether Reflexion or git-history search makes the agent succeed more often.
 
@@ -50,7 +53,7 @@ qn is a personal project at version 0.6.0, used and measured on one machine (a 2
 | Ollama, LM Studio, llama.cpp router | nothing: found automatically when running on their usual port | `qn -m ollama/<model>`, `lmstudio/...`, `llama/...` |
 | Any other OpenAI-compatible server (vLLM, SGLang, a proxy) | add it under `providers` in `~/.pi/agent/models.json` | `qn -m <name>/<model>` |
 
-Set `QN_DEFAULT_MODEL` in `~/.config/qn/env` to change the default. `QN_CTX=auto` sizes the local context to free memory, keeping `QN_FREE_GB` (default 6) free for everything else. `qn doctor` checks the whole setup and lists the providers you can use. Inside a session, `/model` switches models and `/login` adds a provider. The llama.cpp server and SearXNG start only when they are needed and stop when `qn` exits.
+Set `QN_DEFAULT_MODEL` in `~/.config/qn/env` to change the default. `QN_CTX=auto` sizes the local context to free memory, keeping `QN_FREE_GB` (default 6) free for everything else. Flags set the same local settings for one run and win over the file: `--ctx`, `--think`, `--spec`, `--idle`, and `--fast` for a 256-token thinking budget. `qn doctor` checks the whole setup and lists the providers you can use. Inside a session, `/model` switches models and `/login` adds a provider. The llama.cpp server and SearXNG start only when they are needed and stop when `qn` exits.
 
 Example entry for a server on another port or machine, in `~/.pi/agent/models.json`:
 
@@ -80,7 +83,7 @@ Example entry for a server on another port or machine, in `~/.pi/agent/models.js
 | Context management | Automatic compaction before the window fills, `/compact [focus]` on demand, recent turns kept verbatim |
 | Memory | `AGENTS.md` and `CLAUDE.md` from the project and its parents, plus a global `~/.pi/agent/AGENTS.md` |
 | Permissions | Claude Code-style gate: reads run freely; edits, commands and browser actions ask (yes / always this session / no); a deny list blocks secrets files, `sudo`, force pushes and wiping folders. It guards against mistakes and is not a sandbox; `/mode ask\|edits\|yolo`; a decision log without contents |
-| Slash commands | Pi's built-ins plus `/init`, `/plan`, `/review`, `/security-review`, `/commit`, `/test`, `/fix`, `/explain`, `/pr`, `/undo`, `/checkpoints`, `/mode`, `/tokens`, `/todos`, `/websearch`, `/mcp` and the subagent commands (about 50) |
+| Slash commands | Pi's built-ins plus `/init`, `/plan`, `/review`, `/security-review`, `/commit`, `/test`, `/fix`, `/explain`, `/pr`, `/website`, `/undo`, `/checkpoints`, `/mode`, `/tokens`, `/todos`, `/websearch`, `/mcp` and the subagent commands (about 50) |
 | Looks like | A QN banner, a pulsing star while it works with rotating words (Galloping, Beep-booping…), a timer and the tool it is running; thinking collapsed into one "∴ Thinking" line, opened with ctrl+t; tool output opened with ctrl+o |
 | Reflexion | `/green <test command>`: run the tests; on failure the agent writes a reflection on why, fixes, and qn reruns them (up to 4 attempts), each attempt seeing the earlier reflections. When they pass, a one-line lesson is kept for that folder and shown to the agent in later sessions (`/lessons`). After Shinn et al., *Reflexion*, NeurIPS 2023 |
 | Git history | A `git_history` tool: BM25 search over past commits (messages and touched files) so the agent follows how the repository already solved similar problems. Rust, no keys. Idea from Noah Shinn's gcl and gitm |
@@ -96,6 +99,7 @@ Example entry for a server on another port or machine, in `~/.pi/agent/models.js
 | Fewer tokens | [RTK](https://github.com/rtk-ai/rtk) rewrites the agent's shell commands (git, ls, test runners, builds) to compact forms, often 60-90% less output; `/tokens` shows the savings. MCP tools are loaded only when the model searches for them, so 70+ tools cost almost nothing until used |
 | Computer use (optional) | [Peekaboo](https://github.com/openclaw/Peekaboo): screenshots, app and window control, clicks and typing on macOS. `QN_EXTRAS=computer ./install.sh`, then turn on `computer` with `/mcp`. Off by default because it moves your mouse and keyboard |
 | Code checks (optional) | `QN_EXTRAS=lens ./install.sh` adds [pi-lens](https://github.com/apmantza/pi-lens): language servers, linters and type checks after each edit. Off by default because it installs those tools on first use |
+| Websites | A website skill and `/website <brief>`: picks the smallest stack (plain HTML, or Vite and React for an app), writes it, runs it on 127.0.0.1, checks it in the headless browser at phone and desktop widths, and stops the server. Not yet tried with the local model |
 | Skills | A video-editing skill (ffmpeg, ffprobe, yt-dlp): shot detection, cuts, speed ramps, zooms, captions, grades, beat-synced reels |
 | Setup check | `qn doctor`: Node, Pi, llama.cpp, model fit for your RAM, search, local servers found, providers signed in |
 

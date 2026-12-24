@@ -5,6 +5,11 @@ local-server model Pi supports, with private web search, permissions, compaction
   qn -y "task"             one task, auto-approving edits and commands (the deny list still applies)
   qn -m <provider/model>   pick the model: local, anthropic/..., openai/..., google/..., openrouter/...,
                            or a server you added to ~/.pi/agent/models.json (ollama/..., lmstudio/...)
+  qn --fast                local model, short thinking budget (256 tokens): replies start sooner
+  qn --ctx <n|auto>        local context window for this run        (same as QN_CTX)
+  qn --think <n>           local thinking budget per reply, tokens  (same as QN_THINK; 0 = no thinking)
+  qn --spec <auto|none|..> speculative decoding                     (same as QN_SPEC)
+  qn --idle <seconds>      unload the idle local model after this   (same as QN_IDLE; 0 = never)
   qn models [search]       list the models you can use right now
   qn login <provider>      sign in or save an API key for a cloud provider (stored by Pi)
   qn logout <provider>
@@ -13,7 +18,7 @@ local-server model Pi supports, with private web search, permissions, compaction
   qn chat ["question"]     plain chat with the local model, no tools
 
 The local model server and the web search start only while qn is open, and stop when it exits.
-Settings: ~/.config/qn/env, or the same names in the environment:
+Settings: ~/.config/qn/env, or the same names in the environment (a flag wins over both):
   QN_MODEL           path to a .gguf file (enables the local model)
   QN_DEFAULT_MODEL   model to use when -m is not given (default: local if QN_MODEL is set)
   QN_CTX             local context window in tokens (default 65536), or auto: the most that fits
