@@ -572,6 +572,11 @@ fn main() -> ExitCode {
             cmd.args(&rest);
         }
     }
+    // Note what the agent's commands start, to stop what they leave running (QN_KEEP_BG=1: leave it).
+    let mut background = (s.get("QN_KEEP_BG").as_deref() != Some("1")).then(|| Background::new(&p.state));
+    if background.as_ref().is_some_and(|b| b.attach(&mut cmd).is_err()) {
+        background = None;
+    }
     default_signals(&mut cmd);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -580,7 +585,14 @@ fn main() -> ExitCode {
             die(format!("cannot start the agent: {e}"))
         }
     };
+    let mut tick = 0u32;
     let code = loop {
+        tick += 1;
+        if tick.is_multiple_of(10)
+            && let Some(b) = background.as_mut()
+        {
+            b.poll();
+        }
         match child.try_wait() {
             Ok(Some(st)) => break st.code().unwrap_or(1),
             Ok(None) => {}
@@ -601,8 +613,104 @@ fn main() -> ExitCode {
         }
         sleep(Duration::from_millis(100));
     };
+    if let Some(mut b) = background {
+        let n = b.stop();
+        if n > 0 {
+            eprintln!("qn: stopped {n} background process{} the agent left running (QN_KEEP_BG=1 keeps them)", if n == 1 { "" } else { "es" });
+        }
+    }
     drop(services);
     ExitCode::from(code.clamp(0, 255) as u8)
+}
+
+/// Sourced by every bash the agent starts (BASH_ENV). Pi runs each command in its own process group,
+/// led by that bash, so the group id is the bash's pid: note it. Nested shells are not noted.
+const TRACK_SH: &str = r#"if [ -n "$QN_BG_FILE" ] && [ "$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')" = "$$" ]; then echo $$ >> "$QN_BG_FILE"; fi
+unset BASH_ENV
+if [ -n "$QN_BASH_ENV" ] && [ -r "$QN_BASH_ENV" ]; then . "$QN_BASH_ENV"; fi
+"#;
+
+/// (pid, process group) rows of `ps -Ao pid=,pgid=` that belong to one of these groups.
+fn members(ps: &str, groups: &std::collections::HashSet<i32>) -> Vec<(i32, i32)> {
+    ps.lines()
+        .filter_map(|l| {
+            let mut f = l.split_whitespace();
+            Some((f.next()?.parse().ok()?, f.next()?.parse().ok()?))
+        })
+        .filter(|(_, g)| groups.contains(g))
+        .collect()
+}
+
+/// The process groups of the commands the agent ran, so what they left running (a dev server, a
+/// watcher) is stopped when qn exits: those processes and nothing else. A group with no process left
+/// is forgotten at once, so a process id reused later by another program is never taken for ours.
+struct Background {
+    file: PathBuf,
+    script: PathBuf,
+    read: usize,
+    groups: std::collections::HashSet<i32>,
+}
+
+impl Background {
+    fn new(state: &Path) -> Self {
+        let id = std::process::id();
+        Background { file: state.join(format!("bg-{id}.txt")), script: state.join(format!("bg-{id}.sh")), read: 0, groups: Default::default() }
+    }
+    /// Sets the agent up to note each command's process group.
+    fn attach(&self, cmd: &mut Command) -> io::Result<()> {
+        fs::write(&self.script, TRACK_SH)?;
+        fs::write(&self.file, "")?;
+        if let Some(theirs) = env::var_os("BASH_ENV") {
+            cmd.env("QN_BASH_ENV", theirs);
+        }
+        cmd.env("BASH_ENV", &self.script).env("QN_BG_FILE", &self.file);
+        Ok(())
+    }
+    fn live(&self) -> Vec<(i32, i32)> {
+        let out = Command::new("ps").args(["-Ao", "pid=,pgid="]).stderr(Stdio::null()).output();
+        members(&out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default(), &self.groups)
+    }
+    /// Takes in newly noted groups and forgets the ones that have ended.
+    fn poll(&mut self) -> Vec<(i32, i32)> {
+        let text = fs::read_to_string(&self.file).unwrap_or_default();
+        let mine = unsafe { libc::getpgrp() };
+        for g in text.lines().skip(self.read).filter_map(|l| l.trim().parse::<i32>().ok()) {
+            if g > 1 && g != mine {
+                self.groups.insert(g);
+            }
+        }
+        self.read = text.lines().count();
+        if self.groups.is_empty() {
+            return Vec::new();
+        }
+        let live = self.live();
+        self.groups.retain(|g| live.iter().any(|(_, lg)| lg == g));
+        live
+    }
+    /// After the agent has gone: TERM what its commands left running, KILL what remains a second later.
+    fn stop(&mut self) -> usize {
+        let left = self.poll();
+        for g in &self.groups {
+            unsafe { libc::kill(-*g, libc::SIGTERM) };
+        }
+        if !left.is_empty() {
+            let end = Instant::now() + Duration::from_secs(1);
+            while Instant::now() < end && !self.live().is_empty() {
+                sleep(Duration::from_millis(100));
+            }
+            for (_, g) in self.live() {
+                unsafe { libc::kill(-g, libc::SIGKILL) };
+            }
+        }
+        left.len()
+    }
+}
+
+impl Drop for Background {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.file);
+        let _ = fs::remove_file(&self.script);
+    }
 }
 
 fn stem_of(p: &Path) -> String {
@@ -730,6 +838,13 @@ mod tests {
         assert!(pick_gguf("q4", &all).unwrap_err().contains("several"));
         assert!(pick_gguf("nope", &all).unwrap_err().contains("Installed: Tiny-Coder-Q4"));
         assert!(pick_gguf("nope", &[]).unwrap_err().contains("no .gguf files found"));
+    }
+
+    #[test]
+    fn finds_group_members() {
+        let ps = "  10    10\n  11    10\n  12    12\n 13 99\nbad line\n";
+        assert_eq!(members(ps, &[10, 99].into_iter().collect()), vec![(10, 10), (11, 10), (13, 99)]);
+        assert!(members(ps, &Default::default()).is_empty());
     }
 
     #[test]

@@ -180,6 +180,50 @@ for (const [name, qn] of launchers) {
     }
   })
 
+  // Only the Rust launcher does this; the zsh fallback stops its own services only.
+  // The stand-in agent runs a command the way Pi does: bash -c in a new process group, no stdin, piped output.
+  // (bash skips BASH_ENV when its stdin is a socket and SHLVL is unset, which is how node would spawn it here.)
+  const agentRuns = (command) => `#!/usr/bin/env python3
+import os, subprocess, sys, time
+subprocess.run(["/bin/bash", "-c", ${JSON.stringify(command)}], preexec_fn=os.setpgrp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+time.sleep(float(os.environ.get("AGENT_SLEEP", "1.5")))
+sys.exit(7)
+`
+  const serve = (port) => `python3 -m http.server ${port} --bind 127.0.0.1 >/dev/null 2>&1 & echo $! > "$HOME/bg.pid"`
+  const rustOnly = name !== "rust" ? "rust launcher only" : skipLocal
+
+  test(`${name}: a server the agent started is stopped when qn exits, and nothing else is`, { skip: rustOnly, timeout: 40000 }, async () => {
+    const other = spawn("python3", ["-m", "http.server", "8795", "--bind", "127.0.0.1"], { stdio: "ignore", detached: true })
+    try {
+      assert.ok(await until(() => listening(8795)), "the unrelated server did not start")
+      const w = world({ pi: agentRuns(serve(8794)) })
+      const r = run(qn, w, ["hi"])
+      assert.equal(r.status, 7, r.stderr)
+      assert.match(r.stderr, /stopped 1 background process the agent left running/)
+      assert.ok(await until(async () => !(await listening(8794))), "port 8794 is still in use")
+      assert.ok(!alive(Number(w.read("bg.pid"))), "the agent's server is still running")
+      assert.ok(await listening(8795), "a server qn did not start was stopped")
+    } finally {
+      try { process.kill(-other.pid, "SIGKILL") } catch {}
+    }
+  })
+
+  test(`${name}: a server the agent started is stopped when qn is killed`, { skip: rustOnly, timeout: 40000 }, async () => {
+    const w = world({ pi: agentRuns(serve(8794)) })
+    const child = spawn(qn, ["hi"], { env: { ...w.env, AGENT_SLEEP: "30" }, cwd: w.home, stdio: "ignore", timeout: 25000, killSignal: "SIGKILL" })
+    assert.ok(await until(() => listening(8794)), "the agent's server did not start")
+    child.kill("SIGTERM")
+    await new Promise((r) => child.on("exit", r))
+    assert.ok(await until(async () => !(await listening(8794))), "port 8794 is still in use")
+  })
+
+  test(`${name}: QN_KEEP_BG=1 leaves the agent's server running`, { skip: rustOnly, timeout: 40000 }, async () => {
+    const w = world({ pi: agentRuns(serve(8794)), config: "QN_KEEP_BG=1\n" })
+    assert.equal(run(qn, w, ["hi"]).status, 7)
+    try { assert.ok(await until(() => listening(8794)), "QN_KEEP_BG=1 should leave it running") } finally { try { process.kill(Number(w.read("bg.pid")), "SIGKILL") } catch {} }
+    assert.ok(await until(async () => !(await listening(8794))))
+  })
+
   test(`${name}: kill stops the agent and the model server`, { skip: skipLocal, timeout: 40000 }, async () => {
     const w = world({ pi: `#!/bin/sh\ntouch "$HOME/started"\nsleep 20 & wait $!\n` })
     const child = spawn(qn, [], { env: w.env, cwd: w.home, stdio: "ignore", timeout: 25000, killSignal: "SIGKILL" })

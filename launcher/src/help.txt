@@ -20,6 +20,7 @@ local-server model Pi supports, with private web search, permissions, compaction
   qn chat ["question"]     plain chat with the local model, no tools
 
 The local model server and the web search start only while qn is open, and stop when it exits.
+So does what the agent's commands left running, such as a dev server (QN_KEEP_BG=1 keeps those).
 Settings: ~/.config/qn/env, or the same names in the environment (a flag wins over both):
   QN_MODEL           path to a .gguf file (enables the local model)
   QN_MODELS_DIR      folder of .gguf files for -m local/<name> and qn models (default ~/models)
