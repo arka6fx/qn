@@ -31,6 +31,7 @@ function world({ server = "ok", config = "", pi } = {}) {
   put(join(bin, "llama-server"), server === "fails" ? "#!/bin/sh\necho 'out of memory' >&2\nexit 1\n" : `#!/usr/bin/env python3
 import http.server, os, sys
 open(${JSON.stringify(join(home, "server.pid"))}, "w").write(str(os.getpid()))
+open(${JSON.stringify(join(home, "server.args"))}, "w").write("\\n".join(sys.argv[1:]))
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
         s.send_response(200); s.end_headers(); s.wfile.write(b'{"n_ctx": 4096}')
@@ -81,6 +82,70 @@ for (const [name, qn] of launchers) {
     assert.ok(await until(() => !alive(Number(w.read("server.pid")))), "llama-server still running")
   })
 
+  test(`${name}: flags set the local model's context, thinking, drafting and idle time`, { skip: skipLocal, timeout: 40000 }, () => {
+    const w = world({ config: "QN_CTX=65536\nQN_THINK=2048\n" })
+    const r = run(qn, w, ["--ctx", "8192", "--think=512", "--spec", "none", "--idle", "0", "hi", "there"])
+    assert.equal(r.status, 7, r.stderr)
+    const args = w.read("server.args").split("\n")
+    const after = (flag) => args[args.indexOf(flag) + 1]
+    assert.equal(after("-c"), "8192")
+    assert.equal(after("--reasoning-budget"), "512")
+    assert.ok(!args.includes("--spec-type") && !args.includes("--sleep-idle-seconds"), args.join(" "))
+    assert.equal(w.read("pi.args"), "--model\nlocal/local\n-p\nhi there\n")
+  })
+
+  test(`${name}: --fast shortens thinking unless --think is given`, { skip: skipLocal, timeout: 40000 }, () => {
+    const budget = (args) => {
+      const w = world({ config: "QN_THINK=2048\n" })
+      assert.equal(run(qn, w, [...args, "hi"]).status, 7)
+      const a = w.read("server.args").split("\n")
+      return a[a.indexOf("--reasoning-budget") + 1]
+    }
+    assert.equal(budget(["--fast"]), "256")
+    assert.equal(budget(["--fast", "--think", "900"]), "900")
+    assert.equal(budget([]), "2048")
+  })
+
+  test(`${name}: a flag with a bad or missing value is refused before anything starts`, () => {
+    for (const [args, message] of [[["--ctx", "big", "hi"], /--ctx needs a number of tokens or auto/], [["--think=lots"], /--think needs a number/], [["--idle"], /--idle needs a value/]]) {
+      const w = world()
+      const r = run(qn, w, args)
+      assert.equal(r.status, 1)
+      assert.match(r.stderr, message)
+      assert.ok(!existsSync(join(w.home, "server.pid")))
+    }
+  })
+
+  test(`${name}: any installed GGUF runs by part of its name or by its path`, { skip: skipLocal, timeout: 40000 }, () => {
+    const models = (w) => {
+      mkdirSync(join(w.home, "models/coder"), { recursive: true })
+      for (const f of ["coder/Tiny-Coder-Q4.gguf", "Big-Thinker-Q4.gguf", "mmproj-Big.gguf"]) writeFileSync(join(w.home, "models", f), "GGUF....")
+      return w
+    }
+    const served = (args) => {
+      const w = models(world())
+      const r = run(qn, w, [...args, "hi"])
+      assert.equal(r.status, 7, r.stderr)
+      assert.equal(w.read("pi.args"), "--model\nlocal/local\n-p\nhi\n")
+      const a = w.read("server.args").split("\n")
+      return a[a.indexOf("-m") + 1].replace(w.home, "")
+    }
+    assert.match(served(["-m", "local/tiny"]), /\/models\/coder\/Tiny-Coder-Q4\.gguf$/)
+    assert.match(served(["-m", "local/BIG-thinker-q4"]), /\/models\/Big-Thinker-Q4\.gguf$/)
+    assert.match(served(["-m", "local"]), /\/m\.gguf$/)
+    const w = models(world())
+    assert.match(served(["-m", join(w.home, "models/Big-Thinker-Q4.gguf")]), /Big-Thinker-Q4\.gguf$/)
+    for (const [pick, message] of [["local/q4", /matches several local models: .*Big-Thinker-Q4.*Tiny-Coder-Q4|matches several local models: .*Tiny-Coder-Q4.*Big-Thinker-Q4/], ["local/nope", /no local model matches 'nope'\. Installed: /]]) {
+      const r = run(qn, models(world()), ["-m", pick, "hi"])
+      assert.equal(r.status, 1)
+      assert.match(r.stderr, message)
+    }
+    const listed = run(qn, models(world()), ["models"]).stdout
+    assert.match(listed, /local\/Tiny-Coder-Q4 /)
+    assert.match(listed, /local\/Big-Thinker-Q4 /)
+    assert.doesNotMatch(listed, /mmproj/)
+  })
+
   test(`${name}: a model server that fails to start says why`, { skip: skipLocal, timeout: 40000 }, () => {
     const w = world({ server: "fails" })
     const r = run(qn, w, ["hi"])
@@ -113,6 +178,50 @@ for (const [name, qn] of launchers) {
     } finally {
       other.close()
     }
+  })
+
+  // Only the Rust launcher does this; the zsh fallback stops its own services only.
+  // The stand-in agent runs a command the way Pi does: bash -c in a new process group, no stdin, piped output.
+  // (bash skips BASH_ENV when its stdin is a socket and SHLVL is unset, which is how node would spawn it here.)
+  const agentRuns = (command) => `#!/usr/bin/env python3
+import os, subprocess, sys, time
+subprocess.run(["/bin/bash", "-c", ${JSON.stringify(command)}], preexec_fn=os.setpgrp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+time.sleep(float(os.environ.get("AGENT_SLEEP", "1.5")))
+sys.exit(7)
+`
+  const serve = (port) => `python3 -m http.server ${port} --bind 127.0.0.1 >/dev/null 2>&1 & echo $! > "$HOME/bg.pid"`
+  const rustOnly = name !== "rust" ? "rust launcher only" : skipLocal
+
+  test(`${name}: a server the agent started is stopped when qn exits, and nothing else is`, { skip: rustOnly, timeout: 40000 }, async () => {
+    const other = spawn("python3", ["-m", "http.server", "8795", "--bind", "127.0.0.1"], { stdio: "ignore", detached: true })
+    try {
+      assert.ok(await until(() => listening(8795)), "the unrelated server did not start")
+      const w = world({ pi: agentRuns(serve(8794)) })
+      const r = run(qn, w, ["hi"])
+      assert.equal(r.status, 7, r.stderr)
+      assert.match(r.stderr, /stopped 1 background process the agent left running/)
+      assert.ok(await until(async () => !(await listening(8794))), "port 8794 is still in use")
+      assert.ok(!alive(Number(w.read("bg.pid"))), "the agent's server is still running")
+      assert.ok(await listening(8795), "a server qn did not start was stopped")
+    } finally {
+      try { process.kill(-other.pid, "SIGKILL") } catch {}
+    }
+  })
+
+  test(`${name}: a server the agent started is stopped when qn is killed`, { skip: rustOnly, timeout: 40000 }, async () => {
+    const w = world({ pi: agentRuns(serve(8794)) })
+    const child = spawn(qn, ["hi"], { env: { ...w.env, AGENT_SLEEP: "30" }, cwd: w.home, stdio: "ignore", timeout: 25000, killSignal: "SIGKILL" })
+    assert.ok(await until(() => listening(8794)), "the agent's server did not start")
+    child.kill("SIGTERM")
+    await new Promise((r) => child.on("exit", r))
+    assert.ok(await until(async () => !(await listening(8794))), "port 8794 is still in use")
+  })
+
+  test(`${name}: QN_KEEP_BG=1 leaves the agent's server running`, { skip: rustOnly, timeout: 40000 }, async () => {
+    const w = world({ pi: agentRuns(serve(8794)), config: "QN_KEEP_BG=1\n" })
+    assert.equal(run(qn, w, ["hi"]).status, 7)
+    try { assert.ok(await until(() => listening(8794)), "QN_KEEP_BG=1 should leave it running") } finally { try { process.kill(Number(w.read("bg.pid")), "SIGKILL") } catch {} }
+    assert.ok(await until(async () => !(await listening(8794))))
   })
 
   test(`${name}: kill stops the agent and the model server`, { skip: skipLocal, timeout: 40000 }, async () => {

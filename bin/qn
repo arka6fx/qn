@@ -7,6 +7,13 @@
 #   qn -y "task"             one task, auto-approving edits and commands (the deny list still applies)
 #   qn -m <provider/model>   pick the model: local, anthropic/..., openai/..., google/..., openrouter/...,
 #                            or a server you added to ~/.pi/agent/models.json (ollama/..., lmstudio/...)
+#  qn -m local/<name>       any GGUF you have installed, by part of its file name (looked for in
+#                           ~/models, or QN_MODELS_DIR); or give the file: qn -m /path/model.gguf
+#   qn --fast                local model, short thinking budget (256 tokens): replies start sooner
+#   qn --ctx <n|auto>        local context window for this run        (same as QN_CTX)
+#   qn --think <n>           local thinking budget per reply, tokens  (same as QN_THINK; 0 = no thinking)
+#   qn --spec <auto|none|..> speculative decoding                     (same as QN_SPEC)
+#   qn --idle <seconds>      unload the idle local model after this   (same as QN_IDLE; 0 = never)
 #   qn models [search]       list the models you can use right now
 #   qn login <provider>      sign in or save an API key for a cloud provider (stored by Pi)
 #   qn logout <provider>
@@ -26,14 +33,12 @@
 #   QN_REASONING=0     for local models without a thinking mode
 
 # The config file fills in only what the environment does not set.
-_keep=(); for v in QN_MODEL QN_DEFAULT_MODEL QN_CTX QN_THINK QN_REASONING QN_FREE_GB QN_IDLE QN_SPEC QN_READ_LINES QN_RTK QN_DISCOVER QN_REPEAT_GUARD QN_TRIM QN_DIAGNOSE; do [[ -v $v ]] && _keep+=("$v=${(P)v}"); done
+_keep=(); for v in QN_MODEL QN_MODELS_DIR QN_DEFAULT_MODEL QN_CTX QN_THINK QN_REASONING QN_FREE_GB QN_IDLE QN_SPEC QN_READ_LINES QN_RTK QN_DISCOVER QN_REPEAT_GUARD QN_TRIM QN_DIAGNOSE; do [[ -v $v ]] && _keep+=("$v=${(P)v}"); done
 [[ -f "$HOME/.config/qn/env" ]] && source "$HOME/.config/qn/env"
 for kv in "${_keep[@]}"; do typeset -g "$kv"; done
 # The agent's add-ons read these from the environment.
 for v in QN_REASONING QN_READ_LINES QN_RTK QN_DISCOVER QN_REPEAT_GUARD QN_TRIM QN_DIAGNOSE; do [[ -v $v ]] && export $v; done
 GGUF="${QN_MODEL:-}"
-CTX="${QN_CTX:-65536}"
-THINK="${QN_THINK:-1024}"
 PORT=8791
 SHARE="$HOME/.local/share/qn"
 QWEN="$SHARE/node_modules/.bin/qwen"
@@ -43,11 +48,33 @@ SX_PY="$SHARE/searxng-venv/bin/python"     # SearXNG, the agent's web search
 SX_CONF="$HOME/.config/qn/searxng.yml"      # listens on 127.0.0.1:8792
 
 die() { echo "qn: $*" >&2; exit 1; }
+# Every .gguf under QN_MODELS_DIR (default ~/models) and the folder QN_MODEL is in, without vision projectors.
+find_ggufs() {
+  local d; local -a dirs=("${QN_MODELS_DIR:-$HOME/models}"); [[ -n "$GGUF" ]] && dirs+=("${GGUF:h}")
+  for d in $dirs; do [[ -d "$d" ]] && print -rl -- "$d"/**/*.gguf(N.); done | grep -v '/mmproj[^/]*$' | sort -u
+}
+# The one installed GGUF a name means: its whole file name (without .gguf) or a part of it, any case. Sets REPLY.
+pick_gguf() {
+  local want="${1:l}" f; local -a all exact part
+  all=("${(@f)$(find_ggufs)}"); all=(${all:#})
+  for f in $all; do
+    [[ "${${f:t:r}:l}" == "$want" ]] && exact+=("$f")
+    [[ "${${f:t:r}:l}" == *"$want"* ]] && part+=("$f")
+  done
+  if (( ${#exact} )); then REPLY="${exact[1]}"; return; fi
+  if (( ${#part} == 1 )); then REPLY="${part[1]}"; return; fi
+  (( ${#all} )) || die "no local model matches '$1': no .gguf files found (set QN_MODELS_DIR, or give the path: -m /path/model.gguf)"
+  local -a have=(${all:t:r}) hits=(${part:t:r})   # outside quotes, so :t:r applies to each file
+  (( ${#part} )) || die "no local model matches '$1'. Installed: ${(j:, :)have} (see: qn models)"
+  die "'$1' matches several local models: ${(j:, :)hits}. Use more of the name."
+}
 mkdir -p "$STATE"
 
 # ---- commands that start nothing -------------------------------------------------
 case "$1" in
-  models) shift; [[ -n "$GGUF" ]] && echo "local  ${GGUF:t:r}  (your GGUF, started by qn)"; exec "$PI" --list-models "$@" ;;
+  models) shift; [[ -n "$GGUF" ]] && echo "local  ${GGUF:t:r}  (your GGUF, started by qn)"
+    for f in "${(@f)$(find_ggufs)}"; do [[ -n "$f" ]] && printf 'local/%s  (%.1f GB, in %s)\n' "${f:t:r}" $(( $(stat -f %z "$f") / 1073741824.0 )) "${f:h}"; done
+    exec "$PI" --list-models "$@" ;;
   login)  shift; [[ -n "$1" ]] || die "usage: qn login <provider>   (e.g. anthropic, openai, google, openrouter)"; exec "$PI" auth login "$@" ;;
   logout) shift; exec "$PI" auth logout "$@" ;;
   doctor)
@@ -73,7 +100,16 @@ case "$1" in
 esac
 
 # ---- work out which model and agent ---------------------------------------------
-YES=0; WANT=""; AGENT=pi; args=()
+YES=0; WANT=""; AGENT=pi; args=(); FAST=0; THINK_SET=0
+# Flags win over the environment and the config file: they become the same QN_ settings.
+set_flag() {
+  case "$1" in
+    --ctx)   [[ "$2" == auto || "$2" == <-> ]] || die "--ctx needs a number of tokens or auto"; QN_CTX="$2" ;;
+    --think) [[ "$2" == <-> ]] || die "--think needs a number of tokens"; QN_THINK="$2"; THINK_SET=1 ;;
+    --idle)  [[ "$2" == <-> ]] || die "--idle needs a number of seconds"; QN_IDLE="$2" ;;
+    --spec)  [[ -n "$2" ]] || die "--spec needs auto, none or llama.cpp --spec-type values"; QN_SPEC="$2" ;;
+  esac
+}
 if [[ "$1" == chat ]]; then AGENT=chat; shift
 elif [[ "$1" == qwen ]]; then AGENT=qwen; shift; fi
 while (( $# )); do
@@ -81,12 +117,21 @@ while (( $# )); do
     -y) YES=1 ;;
     -m|--model) [[ -n "$2" ]] || die "-m needs a model, e.g. -m local or -m ollama/qwen3-coder"; WANT="$2"; shift ;;
     --model=*) WANT="${1#--model=}" ;;
+    --fast) FAST=1 ;;
+    --ctx|--think|--spec|--idle) (( $# > 1 )) || die "$1 needs a value"; set_flag "$1" "$2"; shift ;;
+    --ctx=*|--think=*|--spec=*|--idle=*) set_flag "${1%%=*}" "${1#*=}" ;;
     *) args+=("$1") ;;
   esac
   shift
 done
+(( FAST && ! THINK_SET )) && QN_THINK=256   # --fast: a short thinking budget, so replies start sooner
+CTX="${QN_CTX:-65536}"
+THINK="${QN_THINK:-1024}"
 [[ -z "$WANT" ]] && WANT="${QN_DEFAULT_MODEL:-}"
 if [[ -z "$WANT" && -n "$GGUF" ]]; then WANT=local; fi
+# Any installed GGUF: -m /path/model.gguf, or -m local/<part of its name> from the models folders.
+if [[ "$WANT" == local/* && "$WANT" != local/local && "$WANT" != local/ ]]; then pick_gguf "${WANT#local/}"; GGUF="$REPLY"; WANT=local
+elif [[ "$WANT" == *.gguf ]]; then GGUF="${WANT/#\~\//$HOME/}"; WANT=local; fi
 LOCAL=0
 [[ "$WANT" == local || "$WANT" == local/* || "$AGENT" != pi ]] && LOCAL=1
 (( YES )) && export QN_MODE=yolo

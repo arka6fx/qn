@@ -8,6 +8,8 @@
 //!   qn "task"                one task, then exit (read-only unless -y)
 //!   qn -y "task"             one task, auto-approving edits and commands (the deny list still applies)
 //!   qn -m <provider/model>   pick the model: local, anthropic/..., openai/..., ollama/..., lmstudio/...
+//!   qn -m local/<name>       any GGUF in ~/models (QN_MODELS_DIR) by part of its name, or -m /path/model.gguf
+//!   qn --fast                local model with a short thinking budget; also --ctx, --think, --spec, --idle
 //!   qn models [search]       list the models you can use right now
 //!   qn login <provider>      sign in or save an API key (stored by Pi)
 //!   qn logout <provider>
@@ -34,6 +36,7 @@ const PORT: u16 = 8791;
 const SEARCH_PORT: u16 = 8792;
 const DEFAULT_CTX: &str = "65536";
 const DEFAULT_THINK: &str = "1024";
+const FAST_THINK: &str = "256"; // --fast: a short thinking budget, so replies start sooner
 
 // ---- small helpers ----------------------------------------------------------------------------
 
@@ -341,6 +344,10 @@ fn main() -> ExitCode {
                 let stem = Path::new(&m).file_stem().unwrap_or_default().to_string_lossy().into_owned();
                 println!("local  {stem}  (your GGUF, started by qn)");
             }
+            for g in find_ggufs(&model_dirs(&s)) {
+                let gb = fs::metadata(&g).map(|m| m.len()).unwrap_or(0) as f64 / (1u64 << 30) as f64;
+                println!("local/{}  ({gb:.1} GB, in {})", stem_of(&g), g.parent().unwrap_or(Path::new("")).display());
+            }
             let err = Command::new(&p.pi).arg("--list-models").args(&argv[1..]).exec();
             die(format!("cannot run Pi: {err}"));
         }
@@ -374,17 +381,50 @@ fn main() -> ExitCode {
         _ => Agent::Pi,
     };
     let (mut yes, mut want, mut rest) = (false, None::<String>, Vec::new());
+    let (mut fast, mut flags) = (false, Vec::<(String, String)>::new());
     let mut it = argv.into_iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "-y" => yes = true,
             "-m" | "--model" => want = Some(it.next().unwrap_or_else(|| die("-m needs a model, e.g. -m local or -m ollama/qwen3-coder"))),
             _ if a.starts_with("--model=") => want = Some(a["--model=".len()..].to_string()),
-            _ => rest.push(a),
+            "--fast" => fast = true,
+            "--ctx" | "--think" | "--spec" | "--idle" => {
+                let v = it.next().unwrap_or_else(|| die(format!("{a} needs a value")));
+                flags.push((a, v));
+            }
+            _ => match a.split_once('=') {
+                Some((k, v)) if setting_for(k).is_some() => flags.push((k.to_string(), v.to_string())),
+                _ => rest.push(a),
+            },
         }
     }
-    let gguf = s.get_nonempty("QN_MODEL").map(PathBuf::from);
+    // Flags win over the environment and the config file: they become the same QN_ settings.
+    if fast && !flags.iter().any(|(k, _)| k == "--think") {
+        flags.push(("--think".into(), FAST_THINK.into()));
+    }
+    for (flag, value) in &flags {
+        if let Err(e) = check_flag(flag, value) {
+            die(e);
+        }
+        unsafe { env::set_var(setting_for(flag).unwrap(), value) };
+    }
+    let mut gguf = s.get_nonempty("QN_MODEL").map(PathBuf::from);
     let mut want = want.or_else(|| s.get_nonempty("QN_DEFAULT_MODEL")).or_else(|| gguf.as_ref().map(|_| "local".into()));
+    // Any installed GGUF: -m /path/model.gguf, or -m local/<part of its name> from the models folders.
+    if let Some(w) = want.clone() {
+        let named = w.strip_prefix("local/").filter(|n| !n.is_empty() && *n != "local");
+        if w.ends_with(".gguf") && named.is_none() {
+            gguf = Some(match w.strip_prefix("~/") {
+                Some(rest) => home().join(rest),
+                None => PathBuf::from(&w),
+            });
+            want = Some("local".into());
+        } else if let Some(name) = named {
+            gguf = Some(pick_gguf(name, &find_ggufs(&model_dirs(&s))).unwrap_or_else(|e| die(e)));
+            want = Some("local".into());
+        }
+    }
     let local = agent != Agent::Pi || matches!(&want, Some(w) if w == "local" || w.starts_with("local/"));
     unsafe { env::set_var("QN_VERSION", env!("CARGO_PKG_VERSION")) };
     // The agent's add-ons read these from the environment, so pass on what the config file says.
@@ -532,6 +572,11 @@ fn main() -> ExitCode {
             cmd.args(&rest);
         }
     }
+    // Note what the agent's commands start, to stop what they leave running (QN_KEEP_BG=1: leave it).
+    let mut background = (s.get("QN_KEEP_BG").as_deref() != Some("1")).then(|| Background::new(&p.state));
+    if background.as_ref().is_some_and(|b| b.attach(&mut cmd).is_err()) {
+        background = None;
+    }
     default_signals(&mut cmd);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -540,7 +585,14 @@ fn main() -> ExitCode {
             die(format!("cannot start the agent: {e}"))
         }
     };
+    let mut tick = 0u32;
     let code = loop {
+        tick += 1;
+        if tick.is_multiple_of(10)
+            && let Some(b) = background.as_mut()
+        {
+            b.poll();
+        }
         match child.try_wait() {
             Ok(Some(st)) => break st.code().unwrap_or(1),
             Ok(None) => {}
@@ -561,8 +613,181 @@ fn main() -> ExitCode {
         }
         sleep(Duration::from_millis(100));
     };
+    if let Some(mut b) = background {
+        let n = b.stop();
+        if n > 0 {
+            eprintln!("qn: stopped {n} background process{} the agent left running (QN_KEEP_BG=1 keeps them)", if n == 1 { "" } else { "es" });
+        }
+    }
     drop(services);
     ExitCode::from(code.clamp(0, 255) as u8)
+}
+
+/// Sourced by every bash the agent starts (BASH_ENV). Pi runs each command in its own process group,
+/// led by that bash, so the group id is the bash's pid: note it. Nested shells are not noted.
+const TRACK_SH: &str = r#"if [ -n "$QN_BG_FILE" ] && [ "$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')" = "$$" ]; then echo $$ >> "$QN_BG_FILE"; fi
+unset BASH_ENV
+if [ -n "$QN_BASH_ENV" ] && [ -r "$QN_BASH_ENV" ]; then . "$QN_BASH_ENV"; fi
+"#;
+
+/// (pid, process group) rows of `ps -Ao pid=,pgid=` that belong to one of these groups.
+fn members(ps: &str, groups: &std::collections::HashSet<i32>) -> Vec<(i32, i32)> {
+    ps.lines()
+        .filter_map(|l| {
+            let mut f = l.split_whitespace();
+            Some((f.next()?.parse().ok()?, f.next()?.parse().ok()?))
+        })
+        .filter(|(_, g)| groups.contains(g))
+        .collect()
+}
+
+/// The process groups of the commands the agent ran, so what they left running (a dev server, a
+/// watcher) is stopped when qn exits: those processes and nothing else. A group with no process left
+/// is forgotten at once, so a process id reused later by another program is never taken for ours.
+struct Background {
+    file: PathBuf,
+    script: PathBuf,
+    read: usize,
+    groups: std::collections::HashSet<i32>,
+}
+
+impl Background {
+    fn new(state: &Path) -> Self {
+        let id = std::process::id();
+        Background { file: state.join(format!("bg-{id}.txt")), script: state.join(format!("bg-{id}.sh")), read: 0, groups: Default::default() }
+    }
+    /// Sets the agent up to note each command's process group.
+    fn attach(&self, cmd: &mut Command) -> io::Result<()> {
+        fs::write(&self.script, TRACK_SH)?;
+        fs::write(&self.file, "")?;
+        if let Some(theirs) = env::var_os("BASH_ENV") {
+            cmd.env("QN_BASH_ENV", theirs);
+        }
+        cmd.env("BASH_ENV", &self.script).env("QN_BG_FILE", &self.file);
+        Ok(())
+    }
+    fn live(&self) -> Vec<(i32, i32)> {
+        let out = Command::new("ps").args(["-Ao", "pid=,pgid="]).stderr(Stdio::null()).output();
+        members(&out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default(), &self.groups)
+    }
+    /// Takes in newly noted groups and forgets the ones that have ended.
+    fn poll(&mut self) -> Vec<(i32, i32)> {
+        let text = fs::read_to_string(&self.file).unwrap_or_default();
+        let mine = unsafe { libc::getpgrp() };
+        for g in text.lines().skip(self.read).filter_map(|l| l.trim().parse::<i32>().ok()) {
+            if g > 1 && g != mine {
+                self.groups.insert(g);
+            }
+        }
+        self.read = text.lines().count();
+        if self.groups.is_empty() {
+            return Vec::new();
+        }
+        let live = self.live();
+        self.groups.retain(|g| live.iter().any(|(_, lg)| lg == g));
+        live
+    }
+    /// After the agent has gone: TERM what its commands left running, KILL what remains a second later.
+    fn stop(&mut self) -> usize {
+        let left = self.poll();
+        for g in &self.groups {
+            unsafe { libc::kill(-*g, libc::SIGTERM) };
+        }
+        if !left.is_empty() {
+            let end = Instant::now() + Duration::from_secs(1);
+            while Instant::now() < end && !self.live().is_empty() {
+                sleep(Duration::from_millis(100));
+            }
+            for (_, g) in self.live() {
+                unsafe { libc::kill(-g, libc::SIGKILL) };
+            }
+        }
+        left.len()
+    }
+}
+
+impl Drop for Background {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.file);
+        let _ = fs::remove_file(&self.script);
+    }
+}
+
+fn stem_of(p: &Path) -> String {
+    p.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// Where GGUF files are looked for: QN_MODELS_DIR (default ~/models) and the folder QN_MODEL is in.
+fn model_dirs(s: &Settings) -> Vec<PathBuf> {
+    let mut dirs = vec![s.get_nonempty("QN_MODELS_DIR").map(PathBuf::from).unwrap_or_else(|| home().join("models"))];
+    if let Some(parent) = s.get_nonempty("QN_MODEL").and_then(|m| Path::new(&m).parent().map(Path::to_path_buf)) {
+        dirs.push(parent);
+    }
+    dirs
+}
+
+/// Every .gguf under these folders (up to 5 levels down), without vision projector files, sorted.
+fn find_ggufs(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    fn walk(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            if p.is_dir() {
+                if depth > 0 && !name.starts_with('.') {
+                    walk(&p, depth - 1, out);
+                }
+            } else if name.ends_with(".gguf") && !name.starts_with("mmproj") {
+                out.push(p);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for d in dirs {
+        walk(d, 5, &mut out);
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The one installed GGUF a name means: its whole file name (without .gguf) or a part of it, any case.
+fn pick_gguf(name: &str, all: &[PathBuf]) -> Result<PathBuf, String> {
+    let want = name.to_lowercase();
+    let stems: Vec<String> = all.iter().map(|p| stem_of(p)).collect();
+    if let Some(i) = stems.iter().position(|s| s.to_lowercase() == want) {
+        return Ok(all[i].clone());
+    }
+    let hits: Vec<usize> = (0..all.len()).filter(|&i| stems[i].to_lowercase().contains(&want)).collect();
+    match hits.as_slice() {
+        [one] => Ok(all[*one].clone()),
+        [] if all.is_empty() => Err(format!("no local model matches '{name}': no .gguf files found (set QN_MODELS_DIR, or give the path: -m /path/model.gguf)")),
+        [] => Err(format!("no local model matches '{name}'. Installed: {} (see: qn models)", stems.join(", "))),
+        many => Err(format!("'{name}' matches several local models: {}. Use more of the name.", many.iter().map(|&i| stems[i].as_str()).collect::<Vec<_>>().join(", "))),
+    }
+}
+
+/// The setting a local-model flag stands for: `qn --ctx 8192` is `QN_CTX=8192 qn`.
+fn setting_for(flag: &str) -> Option<&'static str> {
+    match flag {
+        "--ctx" => Some("QN_CTX"),
+        "--think" => Some("QN_THINK"),
+        "--spec" => Some("QN_SPEC"),
+        "--idle" => Some("QN_IDLE"),
+        _ => None,
+    }
+}
+
+/// A flag's value must make sense before a 12 GB model is loaded with it.
+fn check_flag(flag: &str, value: &str) -> Result<(), String> {
+    let number = !value.is_empty() && value.chars().all(|c| c.is_ascii_digit());
+    match flag {
+        "--ctx" if !(number || value == "auto") => Err("--ctx needs a number of tokens or auto".into()),
+        "--think" if !number => Err("--think needs a number of tokens".into()),
+        "--idle" if !number => Err("--idle needs a number of seconds".into()),
+        "--spec" if value.is_empty() => Err("--spec needs auto, none or llama.cpp --spec-type values".into()),
+        _ => Ok(()),
+    }
 }
 
 /// Speculative decoding for the local model. QN_SPEC picks it ("none" turns it off); by default
@@ -603,6 +828,36 @@ mod tests {
         assert_eq!(idle_seconds(Some("120")), Some(120));
         assert_eq!(idle_seconds(Some("0")), None);
         assert_eq!(idle_seconds(Some("soon")), Some(300));
+    }
+
+    #[test]
+    fn picks_a_model_by_name() {
+        let all: Vec<PathBuf> = ["/m/Tiny-Coder-Q4.gguf", "/m/x/Big-Thinker-Q4.gguf", "/m/Tiny.gguf"].iter().map(PathBuf::from).collect();
+        assert_eq!(pick_gguf("thinker", &all).unwrap(), all[1]);
+        assert_eq!(pick_gguf("tiny", &all).unwrap(), all[2]); // the whole name wins over a part
+        assert!(pick_gguf("q4", &all).unwrap_err().contains("several"));
+        assert!(pick_gguf("nope", &all).unwrap_err().contains("Installed: Tiny-Coder-Q4"));
+        assert!(pick_gguf("nope", &[]).unwrap_err().contains("no .gguf files found"));
+    }
+
+    #[test]
+    fn finds_group_members() {
+        let ps = "  10    10\n  11    10\n  12    12\n 13 99\nbad line\n";
+        assert_eq!(members(ps, &[10, 99].into_iter().collect()), vec![(10, 10), (11, 10), (13, 99)]);
+        assert!(members(ps, &Default::default()).is_empty());
+    }
+
+    #[test]
+    fn checks_flags() {
+        assert_eq!(setting_for("--ctx"), Some("QN_CTX"));
+        assert_eq!(setting_for("--colour"), None);
+        assert!(check_flag("--ctx", "8192").is_ok());
+        assert!(check_flag("--ctx", "auto").is_ok());
+        assert!(check_flag("--ctx", "big").is_err());
+        assert!(check_flag("--think", "-1").is_err());
+        assert!(check_flag("--idle", "0").is_ok());
+        assert!(check_flag("--spec", "none").is_ok());
+        assert!(check_flag("--spec", "").is_err());
     }
 
     #[test]
