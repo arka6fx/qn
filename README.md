@@ -24,6 +24,7 @@ qn is a personal project at version 0.6.0, used and measured on one machine (a 2
 **Measured** (details under [Local numbers](#local-numbers-on-a-24-gb-m5-pro))
 - Speculative decoding: editing went from 15 to 92 tokens/s, writing from 16 to 23-24.
 - Two small bench tasks, three runs each: 6 of 6 passed.
+- Three harder bench tasks, three runs each: 7 of 9 passed. One task timed out twice.
 - One real bug fix in a large TypeScript monorepo took 19 minutes, down from 45. A single run, not a benchmark.
 
 **Checked, not measured**
@@ -35,7 +36,6 @@ qn is a personal project at version 0.6.0, used and measured on one machine (a 2
 - CI runs the installer on a fresh Apple Silicon machine, then `qn doctor` and the end-to-end tests.
 
 **Not tested yet**
-- The three harder bench tasks have no results. Their checks fail on the starting code and pass on a reference fix, which shows the tasks are sound, not that qn solves them.
 - Unloading the idle model was tried once (below). Not tried: a tool call or permission prompt left open past the limit, and `QN_IDLE=0` with the real model.
 - Cloud models have not been run.
 - The local-model, token-saving, read-window, git-history and UI add-ons have no automated tests.
@@ -163,7 +163,15 @@ Reliability (`python3 bench/run.py -k 3 bench/tasks/*.json`, local 27B model, 22
 | money-rounding: a float rounding bug, fix it like the existing code does | 3/3 | yes | 1.6-2.1 min |
 | shop-pagination: an off-by-one and a page count bug across three files | 3/3 | yes | 1.7-2.7 min |
 
-These are two small tasks with three runs each: they say little about how qn does on hard ones. Three harder tasks are in `bench/tasks/` and have not been run to completion.
+The three harder tasks (`-k 3 --timeout 1500`, local 27B model, qn 0.6.0 at commit ccb7604, 26 Dec 2026, 98 minutes in all):
+
+| Task | Passes | pass^3 | Time per run |
+| --- | --- | --- | --- |
+| minitpl-nested-loops | 1/3 | no | 10.1 min; two runs timed out at 25 min |
+| notes-api-rate-limit | 3/3 | yes | 5.6-12.6 min |
+| billing-stale-price | 3/3 | yes | 3.8-4.7 min |
+
+Seven of nine runs passed; two of three tasks passed every time. Both failures were the same task running out of time, after 22 and 28 tool calls. The bench does not keep a failed run's folder, so why those runs stalled is not known. Five tasks with three runs each is still a small sample.
 
 ## What it's written in
 
