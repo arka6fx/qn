@@ -36,11 +36,11 @@ qn is a personal project at version 0.6.0, used and measured on one machine (a 2
 
 **Not tested yet**
 - The three harder bench tasks have no results. Their checks fail on the starting code and pass on a reference fix, which shows the tasks are sound, not that qn solves them.
-- Unloading the idle model (`QN_IDLE`) has not been tried with a real model.
+- Unloading the idle model was tried once (below). Not tried: a tool call or permission prompt left open past the limit, and `QN_IDLE=0` with the real model.
 - Cloud models have not been run.
 - The local-model, token-saving, read-window, git-history and UI add-ons have no automated tests.
 - `/green` and `/undo` have not been tried in a live chat with a real model.
-- The website skill was tried once with the local 27B model and `--fast`: it wrote a working one-page site (3 files, 469 lines) in about 7 minutes, then was stopped at a 14-minute cap while still checking it in the browser. The full build, check and fix loop has not finished once.
+- The website skill ran to the end once with the local 27B model and `--fast` (25 Dec 2026): a one-page site written, checked in the headless browser at 390 and 1280 wide, one console error found and fixed, and its server stopped, in 13 minutes at 16.8 tokens/s. An earlier try was cut off at 14 minutes before the checks finished. One brief, one model: not a measure of how often it works.
 - Picking a model with `-m local/<name>` is tested with a stand-in server; only one GGUF is installed here, so a second real model has not been run.
 - A demo has not been recorded.
 - Nothing measures whether Reflexion or git-history search makes the agent succeed more often.
@@ -127,6 +127,7 @@ The installer pins versions (Pi, Qwen Code, every MCP server, a SearXNG commit),
 | `a local model is already running in another tab` | Close that chat first; two copies rarely fit in memory |
 | `the model server failed to start` | Read `~/.local/state/qn/server.log`. Out of memory: use a smaller quant or `QN_CTX=auto` |
 | `not a GGUF file (or still downloading)` | Check `QN_MODEL` in `~/.config/qn/env` and that the download finished |
+| A one-shot `qn "task"` prints `Loading model...` and then nothing | Its input is an open pipe that never closes (a script, another program), and the agent is waiting to read it. Run it with `< /dev/null` |
 | `needs approval and there is no one to ask` | A one-shot `qn "task"` cannot prompt you. Use the interactive chat, or `qn -y` for a task you trust |
 | Web search does not work | Re-run `./install.sh`, then read `~/.local/state/qn/searxng.log` |
 | `SearXNG needs Python 3.11-3.13` | `brew install python@3.12`, then re-run `./install.sh` |
@@ -151,7 +152,7 @@ With a 27B Qwen model at 3-bit (12 GB file), about 15 GB in use at 64k context:
 
 Speculative decoding is on by default (`QN_SPEC=auto`): when the GGUF has a multi-token-prediction head (`nextn` tensors), llama.cpp uses it to draft 3 tokens a step (71-100% accepted), and n-gram drafting copies text already in the context. No second model is downloaded.
 
-The local model is unloaded after 5 quiet minutes (`QN_IDLE=300`; `0` keeps it loaded), so a chat left open doesn't hold ~12 GB of memory. The next message loads it again. This uses llama.cpp's sleep mode and has not been tried live yet. The model server, web search and everything else qn starts are stopped when qn exits. So is what the agent's own commands left running, such as a dev server (`QN_KEEP_BG=1` keeps those): qn notes the process group of each command the agent runs and stops only those groups. This needs the Rust launcher; a process that moves itself to a new group or session is not found.
+The local model is unloaded after 5 quiet minutes (`QN_IDLE=300`; `0` keeps it loaded), so a chat left open doesn't hold ~12 GB of memory. The next message loads it again. This uses llama.cpp's sleep mode. One live try with the 27B model and a 40-second limit (25 Dec 2026): the server's resident memory went from 4.2 GB after a reply to 67 MB while asleep, the next message got its first output after 37 seconds (the model reloads and reads the conversation again), and the chat still remembered what came before. The model server, web search and everything else qn starts are stopped when qn exits. So is what the agent's own commands left running, such as a dev server (`QN_KEEP_BG=1` keeps those): qn notes the process group of each command the agent runs and stops only those groups. This needs the Rust launcher; a process that moves itself to a new group or session is not found.
 
 Reading is the slow part on a laptop, so qn keeps prompts small: the conversation stays cached between steps (only new text is read), a local model reads files 400 lines at a time (`QN_READ_LINES`), and the agent is told to search before reading. A real bug fix in a large TypeScript monorepo (find the code, change it, write a test, run it) went from 45 minutes to 19.
 
