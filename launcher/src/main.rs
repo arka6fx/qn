@@ -8,6 +8,7 @@
 //!   qn "task"                one task, then exit (read-only unless -y)
 //!   qn -y "task"             one task, auto-approving edits and commands (the deny list still applies)
 //!   qn -m <provider/model>   pick the model: local, anthropic/..., openai/..., ollama/..., lmstudio/...
+//!   qn -m local/<name>       any GGUF in ~/models (QN_MODELS_DIR) by part of its name, or -m /path/model.gguf
 //!   qn --fast                local model with a short thinking budget; also --ctx, --think, --spec, --idle
 //!   qn models [search]       list the models you can use right now
 //!   qn login <provider>      sign in or save an API key (stored by Pi)
@@ -343,6 +344,10 @@ fn main() -> ExitCode {
                 let stem = Path::new(&m).file_stem().unwrap_or_default().to_string_lossy().into_owned();
                 println!("local  {stem}  (your GGUF, started by qn)");
             }
+            for g in find_ggufs(&model_dirs(&s)) {
+                let gb = fs::metadata(&g).map(|m| m.len()).unwrap_or(0) as f64 / (1u64 << 30) as f64;
+                println!("local/{}  ({gb:.1} GB, in {})", stem_of(&g), g.parent().unwrap_or(Path::new("")).display());
+            }
             let err = Command::new(&p.pi).arg("--list-models").args(&argv[1..]).exec();
             die(format!("cannot run Pi: {err}"));
         }
@@ -404,8 +409,22 @@ fn main() -> ExitCode {
         }
         unsafe { env::set_var(setting_for(flag).unwrap(), value) };
     }
-    let gguf = s.get_nonempty("QN_MODEL").map(PathBuf::from);
+    let mut gguf = s.get_nonempty("QN_MODEL").map(PathBuf::from);
     let mut want = want.or_else(|| s.get_nonempty("QN_DEFAULT_MODEL")).or_else(|| gguf.as_ref().map(|_| "local".into()));
+    // Any installed GGUF: -m /path/model.gguf, or -m local/<part of its name> from the models folders.
+    if let Some(w) = want.clone() {
+        let named = w.strip_prefix("local/").filter(|n| !n.is_empty() && *n != "local");
+        if w.ends_with(".gguf") && named.is_none() {
+            gguf = Some(match w.strip_prefix("~/") {
+                Some(rest) => home().join(rest),
+                None => PathBuf::from(&w),
+            });
+            want = Some("local".into());
+        } else if let Some(name) = named {
+            gguf = Some(pick_gguf(name, &find_ggufs(&model_dirs(&s))).unwrap_or_else(|e| die(e)));
+            want = Some("local".into());
+        }
+    }
     let local = agent != Agent::Pi || matches!(&want, Some(w) if w == "local" || w.starts_with("local/"));
     unsafe { env::set_var("QN_VERSION", env!("CARGO_PKG_VERSION")) };
     // The agent's add-ons read these from the environment, so pass on what the config file says.
@@ -586,6 +605,60 @@ fn main() -> ExitCode {
     ExitCode::from(code.clamp(0, 255) as u8)
 }
 
+fn stem_of(p: &Path) -> String {
+    p.file_stem().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// Where GGUF files are looked for: QN_MODELS_DIR (default ~/models) and the folder QN_MODEL is in.
+fn model_dirs(s: &Settings) -> Vec<PathBuf> {
+    let mut dirs = vec![s.get_nonempty("QN_MODELS_DIR").map(PathBuf::from).unwrap_or_else(|| home().join("models"))];
+    if let Some(parent) = s.get_nonempty("QN_MODEL").and_then(|m| Path::new(&m).parent().map(Path::to_path_buf)) {
+        dirs.push(parent);
+    }
+    dirs
+}
+
+/// Every .gguf under these folders (up to 5 levels down), without vision projector files, sorted.
+fn find_ggufs(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    fn walk(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for e in entries.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            if p.is_dir() {
+                if depth > 0 && !name.starts_with('.') {
+                    walk(&p, depth - 1, out);
+                }
+            } else if name.ends_with(".gguf") && !name.starts_with("mmproj") {
+                out.push(p);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for d in dirs {
+        walk(d, 5, &mut out);
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The one installed GGUF a name means: its whole file name (without .gguf) or a part of it, any case.
+fn pick_gguf(name: &str, all: &[PathBuf]) -> Result<PathBuf, String> {
+    let want = name.to_lowercase();
+    let stems: Vec<String> = all.iter().map(|p| stem_of(p)).collect();
+    if let Some(i) = stems.iter().position(|s| s.to_lowercase() == want) {
+        return Ok(all[i].clone());
+    }
+    let hits: Vec<usize> = (0..all.len()).filter(|&i| stems[i].to_lowercase().contains(&want)).collect();
+    match hits.as_slice() {
+        [one] => Ok(all[*one].clone()),
+        [] if all.is_empty() => Err(format!("no local model matches '{name}': no .gguf files found (set QN_MODELS_DIR, or give the path: -m /path/model.gguf)")),
+        [] => Err(format!("no local model matches '{name}'. Installed: {} (see: qn models)", stems.join(", "))),
+        many => Err(format!("'{name}' matches several local models: {}. Use more of the name.", many.iter().map(|&i| stems[i].as_str()).collect::<Vec<_>>().join(", "))),
+    }
+}
+
 /// The setting a local-model flag stands for: `qn --ctx 8192` is `QN_CTX=8192 qn`.
 fn setting_for(flag: &str) -> Option<&'static str> {
     match flag {
@@ -647,6 +720,16 @@ mod tests {
         assert_eq!(idle_seconds(Some("120")), Some(120));
         assert_eq!(idle_seconds(Some("0")), None);
         assert_eq!(idle_seconds(Some("soon")), Some(300));
+    }
+
+    #[test]
+    fn picks_a_model_by_name() {
+        let all: Vec<PathBuf> = ["/m/Tiny-Coder-Q4.gguf", "/m/x/Big-Thinker-Q4.gguf", "/m/Tiny.gguf"].iter().map(PathBuf::from).collect();
+        assert_eq!(pick_gguf("thinker", &all).unwrap(), all[1]);
+        assert_eq!(pick_gguf("tiny", &all).unwrap(), all[2]); // the whole name wins over a part
+        assert!(pick_gguf("q4", &all).unwrap_err().contains("several"));
+        assert!(pick_gguf("nope", &all).unwrap_err().contains("Installed: Tiny-Coder-Q4"));
+        assert!(pick_gguf("nope", &[]).unwrap_err().contains("no .gguf files found"));
     }
 
     #[test]

@@ -40,7 +40,9 @@ qn is a personal project at version 0.6.0, used and measured on one machine (a 2
 - Cloud models have not been run.
 - The local-model, token-saving, read-window, git-history and UI add-ons have no automated tests.
 - `/green` and `/undo` have not been tried in a live chat with a real model.
-- The website skill and `/website` have not been tried with a real model. The flags are tested with a stand-in server only.
+- The website skill was tried once with the local 27B model and `--fast`: it wrote a working one-page site (3 files, 469 lines) in about 7 minutes, then was stopped at a 14-minute cap while still checking it in the browser. The full build, check and fix loop has not finished once.
+- A background process the agent starts (a dev server) outlives qn when a task is cut short. Seen once; not fixed.
+- Picking a model with `-m local/<name>` is tested with a stand-in server; only one GGUF is installed here, so a second real model has not been run.
 - A demo has not been recorded.
 - Nothing measures whether Reflexion or git-history search makes the agent succeed more often.
 
@@ -49,6 +51,7 @@ qn is a personal project at version 0.6.0, used and measured on one machine (a 2
 | Kind | Set up | Use |
 | --- | --- | --- |
 | Local GGUF | `QN_MODEL=/path/model.gguf` in `~/.config/qn/env` | `qn -m local` (default when set) |
+| Any other GGUF you have | put it under `~/models` (or set `QN_MODELS_DIR`) | `qn -m local/<part of its name>`, or `qn -m /path/model.gguf`; `qn models` lists them |
 | Cloud API | `qn login <provider>`, or the provider's usual key variable (e.g. `ANTHROPIC_API_KEY`) | `qn -m <provider>/<model>` |
 | Ollama, LM Studio, llama.cpp router | nothing: found automatically when running on their usual port | `qn -m ollama/<model>`, `lmstudio/...`, `llama/...` |
 | Any other OpenAI-compatible server (vLLM, SGLang, a proxy) | add it under `providers` in `~/.pi/agent/models.json` | `qn -m <name>/<model>` |
@@ -99,7 +102,7 @@ Example entry for a server on another port or machine, in `~/.pi/agent/models.js
 | Fewer tokens | [RTK](https://github.com/rtk-ai/rtk) rewrites the agent's shell commands (git, ls, test runners, builds) to compact forms, often 60-90% less output; `/tokens` shows the savings. MCP tools are loaded only when the model searches for them, so 70+ tools cost almost nothing until used |
 | Computer use (optional) | [Peekaboo](https://github.com/openclaw/Peekaboo): screenshots, app and window control, clicks and typing on macOS. `QN_EXTRAS=computer ./install.sh`, then turn on `computer` with `/mcp`. Off by default because it moves your mouse and keyboard |
 | Code checks (optional) | `QN_EXTRAS=lens ./install.sh` adds [pi-lens](https://github.com/apmantza/pi-lens): language servers, linters and type checks after each edit. Off by default because it installs those tools on first use |
-| Websites | A website skill and `/website <brief>`: picks the smallest stack (plain HTML, or Vite and React for an app), writes it, runs it on 127.0.0.1, checks it in the headless browser at phone and desktop widths, and stops the server. Not yet tried with the local model |
+| Websites | A website skill and `/website <brief>`: picks the smallest stack (plain HTML, or Vite and React for an app), writes it, runs it on 127.0.0.1, checks it in the headless browser at phone and desktop widths, and stops the server. |
 | Skills | A video-editing skill (ffmpeg, ffprobe, yt-dlp): shot detection, cuts, speed ramps, zooms, captions, grades, beat-synced reels |
 | Setup check | `qn doctor`: Node, Pi, llama.cpp, model fit for your RAM, search, local servers found, providers signed in |
 
@@ -149,7 +152,7 @@ With a 27B Qwen model at 3-bit (12 GB file), about 15 GB in use at 64k context:
 
 Speculative decoding is on by default (`QN_SPEC=auto`): when the GGUF has a multi-token-prediction head (`nextn` tensors), llama.cpp uses it to draft 3 tokens a step (71-100% accepted), and n-gram drafting copies text already in the context. No second model is downloaded.
 
-The local model is unloaded after 5 quiet minutes (`QN_IDLE=300`; `0` keeps it loaded), so a chat left open doesn't hold ~12 GB of memory. The next message loads it again. This uses llama.cpp's sleep mode and has not been tried live yet. The model server, web search and everything else qn starts are stopped when qn exits.
+The local model is unloaded after 5 quiet minutes (`QN_IDLE=300`; `0` keeps it loaded), so a chat left open doesn't hold ~12 GB of memory. The next message loads it again. This uses llama.cpp's sleep mode and has not been tried live yet. The model server, web search and everything else qn starts are stopped when qn exits. What the agent itself starts in the background, such as a dev server, is not stopped by qn: if a task is cut short, check for it (`lsof -i :4173`).
 
 Reading is the slow part on a laptop, so qn keeps prompts small: the conversation stays cached between steps (only new text is read), a local model reads files 400 lines at a time (`QN_READ_LINES`), and the agent is told to search before reading. A real bug fix in a large TypeScript monorepo (find the code, change it, write a test, run it) went from 45 minutes to 19.
 

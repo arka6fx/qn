@@ -116,6 +116,36 @@ for (const [name, qn] of launchers) {
     }
   })
 
+  test(`${name}: any installed GGUF runs by part of its name or by its path`, { skip: skipLocal, timeout: 40000 }, () => {
+    const models = (w) => {
+      mkdirSync(join(w.home, "models/coder"), { recursive: true })
+      for (const f of ["coder/Tiny-Coder-Q4.gguf", "Big-Thinker-Q4.gguf", "mmproj-Big.gguf"]) writeFileSync(join(w.home, "models", f), "GGUF....")
+      return w
+    }
+    const served = (args) => {
+      const w = models(world())
+      const r = run(qn, w, [...args, "hi"])
+      assert.equal(r.status, 7, r.stderr)
+      assert.equal(w.read("pi.args"), "--model\nlocal/local\n-p\nhi\n")
+      const a = w.read("server.args").split("\n")
+      return a[a.indexOf("-m") + 1].replace(w.home, "")
+    }
+    assert.match(served(["-m", "local/tiny"]), /\/models\/coder\/Tiny-Coder-Q4\.gguf$/)
+    assert.match(served(["-m", "local/BIG-thinker-q4"]), /\/models\/Big-Thinker-Q4\.gguf$/)
+    assert.match(served(["-m", "local"]), /\/m\.gguf$/)
+    const w = models(world())
+    assert.match(served(["-m", join(w.home, "models/Big-Thinker-Q4.gguf")]), /Big-Thinker-Q4\.gguf$/)
+    for (const [pick, message] of [["local/q4", /matches several local models: .*Big-Thinker-Q4.*Tiny-Coder-Q4|matches several local models: .*Tiny-Coder-Q4.*Big-Thinker-Q4/], ["local/nope", /no local model matches 'nope'\. Installed: /]]) {
+      const r = run(qn, models(world()), ["-m", pick, "hi"])
+      assert.equal(r.status, 1)
+      assert.match(r.stderr, message)
+    }
+    const listed = run(qn, models(world()), ["models"]).stdout
+    assert.match(listed, /local\/Tiny-Coder-Q4 /)
+    assert.match(listed, /local\/Big-Thinker-Q4 /)
+    assert.doesNotMatch(listed, /mmproj/)
+  })
+
   test(`${name}: a model server that fails to start says why`, { skip: skipLocal, timeout: 40000 }, () => {
     const w = world({ server: "fails" })
     const r = run(qn, w, ["hi"])
