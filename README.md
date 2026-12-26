@@ -172,7 +172,17 @@ The three harder tasks (`-k 3 --timeout 1500`, local 27B model, qn 0.6.0 at comm
 | notes-api-rate-limit | 3/3 | yes | 5.6-12.6 min |
 | billing-stale-price | 3/3 | yes | 3.8-4.7 min |
 
-Seven of nine runs passed; two of three tasks passed every time. Both failures were the same task running out of time, after 22 and 28 tool calls. The bench kept nothing from a failed run then, so why those runs stalled is not known. It now keeps a failed run's folder, transcript and a timing log of each step in `~/.local/state/qn/bench/`. Five tasks with three runs each is still a small sample.
+Seven of nine runs passed; two of three tasks passed every time. Both failures were the same task running out of time, after 22 and 28 tool calls. The bench kept nothing from a failed run then, so why those runs stalled is not known. It now keeps a failed run's folder, transcript and a timing log of each step in `~/.local/state/qn/bench/`.
+
+Three more single runs of minitpl-nested-loops on 26 Dec, with that log, to see where the time goes (the Mac was busy with other work, load 6 to 13):
+
+| Settings | Result | What the log shows |
+| --- | --- | --- |
+| Default (2,048 thinking tokens) | Passed in 24.6 min | No tool call took a second. The model wrote 20,416 tokens at about 15 a second; about 78% of that was thinking |
+| `--fast` (256 thinking tokens) | Timed out at 25 min | Its own edit made the parser loop forever; the test command then ran for 21 minutes. This is what the command time limit now stops |
+| `--fast`, with the time limit | Failed in 17.7 min | Nothing hung. It fixed the parser, missed the second bug, and said it was done |
+
+One run each, so these are readings, not rates: at the default budget this task needs about 23 minutes of writing, right at the 25-minute limit, and with less thinking it is quicker but wrong. Five tasks with three runs each is still a small sample.
 
 ## What it's written in
 
