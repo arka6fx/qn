@@ -80,7 +80,10 @@ test("--keep none keeps nothing, --keep all keeps a pass", () => {
 })
 
 test("--qn passes extra flags to qn, before the rpc ones", () => {
-  const r = bench("do nothing useful", "--qn", "--fast --think 512")
+  const r = bench("do nothing useful", "--qn=--fast --think 512")
   assert.equal(readFileSync(join(r.kept[0], "work/args.txt"), "utf8"), "-y --fast --think 512 --mode rpc --no-session")
   r.done()
+  const one = bench("do nothing useful", "--qn=--fast")
+  assert.equal(readFileSync(join(one.kept[0], "work/args.txt"), "utf8"), "-y --fast --mode rpc --no-session")
+  one.done()
 })

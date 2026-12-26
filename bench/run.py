@@ -5,7 +5,7 @@ Each task runs k times in a fresh folder. A run passes when the task's hidden ch
 the agent never sees the check. pass^k is the share of tasks that passed in all k runs: an agent
 that succeeds once in three tries is not one you can leave alone.
 
-  python3 bench/run.py [-k 3] [--timeout 1800] [-m MODEL] [--keep failed|all|none] [--qn "--fast"] bench/tasks/*.json
+  python3 bench/run.py [-k 3] [--timeout 1800] [-m MODEL] [--keep failed|all|none] [--qn=--fast] bench/tasks/*.json
 
 A failed run is kept in ~/.local/state/qn/bench/ (--keep-dir): its folder as the agent left it (work/),
 what the agent did (transcript.jsonl), where the time went (steps.log) and the check's output (check.txt).
@@ -82,7 +82,7 @@ def main():
     ap.add_argument("tasks", nargs="+"); ap.add_argument("-k", type=int, default=3)
     ap.add_argument("--timeout", type=int, default=1800); ap.add_argument("-m", "--model")
     ap.add_argument("--keep", choices=["failed", "all", "none"], default="failed", help="which runs to keep on disk (default: failed)")
-    ap.add_argument("--qn", default="", help='extra qn flags for every run, e.g. --qn "--fast" or --qn "--think 512"')
+    ap.add_argument("--qn", default="", help='extra qn flags for every run; write it with "=", e.g. --qn=--fast or --qn="--think 512"')
     ap.add_argument("--keep-dir", default=os.path.expanduser("~/.local/state/qn/bench"))
     a = ap.parse_args()
     table = []
