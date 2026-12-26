@@ -12,6 +12,7 @@ const root = new URL("..", import.meta.url).pathname
 const standIn = `#!/usr/bin/env python3
 import json, sys, time
 prompt = json.loads(sys.stdin.readline())["message"]
+open("args.txt", "w").write(" ".join(sys.argv[1:]))
 def say(**e): print(json.dumps(e), flush=True)
 say(type="agent_start")
 say(type="message_update", delta="thinking")
@@ -76,4 +77,10 @@ test("--keep none keeps nothing, --keep all keeps a pass", () => {
   assert.equal(none.kept.length, 0); none.done()
   const all = bench("solve it", "--keep", "all")
   assert.equal(all.kept.length, 1); all.done()
+})
+
+test("--qn passes extra flags to qn, before the rpc ones", () => {
+  const r = bench("do nothing useful", "--qn", "--fast --think 512")
+  assert.equal(readFileSync(join(r.kept[0], "work/args.txt"), "utf8"), "-y --fast --think 512 --mode rpc --no-session")
+  r.done()
 })
