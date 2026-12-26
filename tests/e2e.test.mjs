@@ -106,6 +106,15 @@ test("the same call twice in a row is not run again", opts, async () => {
   assert.match(r.sent, /same call as the one just before/)
 })
 
+test("a command that never ends is stopped at the limit, and the agent is told why", opts, async () => {
+  const started = Date.now()
+  const r = await run([["bash", { command: "echo started; sleep 40" }]], ["-y", "run it"], undefined, { QN_CMD_TIMEOUT: "2" })
+  assert.equal(r.code, 0, r.err)
+  assert.ok(Date.now() - started < 30000, "the command was not stopped")
+  assert.match(r.sent, /Command timed out after 2 seconds/)
+  assert.match(r.sent, /qn stopped this command at its default limit of 2 seconds/)
+})
+
 test("with QN_DIAGNOSE=1, a failed command reaches the agent with a diagnosis", opts, async () => {
   const r = await run([["bash", { command: "cat no-such-file" }]], ["-y", "read it"], undefined, { QN_DIAGNOSE: "1" })
   assert.equal(r.code, 0, r.err)

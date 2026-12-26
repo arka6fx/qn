@@ -81,6 +81,7 @@ Example entry for a server on another port or machine, in `~/.pi/agent/models.js
 | Stuck models | The same tool call twice in a row is not run again, and a third time ends the reply (`QN_REPEAT_GUARD=0` turns this off) |
 | Big outputs | With `QN_TRIM=1`, near a full context the largest tool outputs are shortened first and the model's own steps are kept. Off by default: not yet measured |
 | Failed commands | With `QN_DIAGNOSE=1`, a short separate check says why a command failed and the agent retries once. Off by default: not yet measured |
+| Stuck commands | A command of the agent's that set no time limit is stopped after 5 minutes (`QN_CMD_TIMEOUT`, `0` for no limit), and the agent is told why. In one bench run a test command sat in an infinite loop for 21 minutes without it |
 | Undo | Every file the agent edits or writes is checkpointed per prompt; `/undo` puts the last prompt's files back, `/checkpoints` lists them |
 | Context management | Automatic compaction before the window fills, `/compact [focus]` on demand, recent turns kept verbatim |
 | Memory | `AGENTS.md` and `CLAUDE.md` from the project and its parents, plus a global `~/.pi/agent/AGENTS.md` |
@@ -171,7 +172,17 @@ The three harder tasks (`-k 3 --timeout 1500`, local 27B model, qn 0.6.0 at comm
 | notes-api-rate-limit | 3/3 | yes | 5.6-12.6 min |
 | billing-stale-price | 3/3 | yes | 3.8-4.7 min |
 
-Seven of nine runs passed; two of three tasks passed every time. Both failures were the same task running out of time, after 22 and 28 tool calls. The bench kept nothing from a failed run then, so why those runs stalled is not known. It now keeps a failed run's folder, transcript and a timing log of each step in `~/.local/state/qn/bench/`. Five tasks with three runs each is still a small sample.
+Seven of nine runs passed; two of three tasks passed every time. Both failures were the same task running out of time, after 22 and 28 tool calls. The bench kept nothing from a failed run then, so why those runs stalled is not known. It now keeps a failed run's folder, transcript and a timing log of each step in `~/.local/state/qn/bench/`.
+
+Three more single runs of minitpl-nested-loops on 26 Dec, with that log, to see where the time goes (the Mac was busy with other work, load 6 to 13):
+
+| Settings | Result | What the log shows |
+| --- | --- | --- |
+| Default (2,048 thinking tokens) | Passed in 24.6 min | No tool call took a second. The model wrote 20,416 tokens at about 15 a second; about 78% of that was thinking |
+| `--fast` (256 thinking tokens) | Timed out at 25 min | Its own edit made the parser loop forever; the test command then ran for 21 minutes. This is what the command time limit now stops |
+| `--fast`, with the time limit | Failed in 17.7 min | Nothing hung. It fixed the parser, missed the second bug, and said it was done |
+
+One run each, so these are readings, not rates: at the default budget this task needs about 23 minutes of writing, right at the 25-minute limit, and with less thinking it is quicker but wrong. Five tasks with three runs each is still a small sample.
 
 ## What it's written in
 
