@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """qn bench: how reliably does qn finish real tasks? pass^k, as in tau-bench (Yao, Shinn et al., 2024).
 
-Each task runs k times in a fresh folder. A run passes when the task's hidden check passes afterwards;
-the agent never sees the check. pass^k is the share of tasks that passed in all k runs: an agent
+Each task runs k times in a fresh folder. A run passes when the agent finishes within the time limit and the task's hidden check passes
+afterwards; the agent never sees the check. pass^k is the share of tasks that passed in all k runs: an agent
 that succeeds once in three tries is not one you can leave alone.
 
   python3 bench/run.py [-k 3] [--timeout 1800] [-m MODEL] [--keep failed|all|none] [--qn=--fast] bench/tasks/*.json
@@ -97,7 +97,7 @@ def main():
                 print(f"{task['name']}: setup failed\n{out}"); shutil.rmtree(work, ignore_errors=True); shutil.rmtree(log, ignore_errors=True); break
             finished, tools, secs = agent(task["prompt"], work, a.timeout, a.model, log, a.qn.split())
             code, out = sh(task["check"], work)
-            ok = code == 0
+            ok = finished and code == 0  # out of time is a failure even when the files are already right
             runs.append(ok)
             print(f"{task['name']} run {i + 1}/{a.k}: {'PASS' if ok else 'FAIL'}{'' if finished else ' (timed out)'} in {secs / 60:.1f} min, {tools} tool calls", flush=True)
             sh(task.get("cleanup", "true"), work)
