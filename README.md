@@ -182,7 +182,9 @@ Three more single runs of minitpl-nested-loops on 26 Dec, with that log, to see 
 | `--fast` (256 thinking tokens) | Timed out at 25 min | Its own edit made the parser loop forever; the test command then ran for 21 minutes. This is what the command time limit now stops |
 | `--fast`, with the time limit | Failed in 17.7 min | Nothing hung. It fixed the parser, missed the second bug, and said it was done |
 
-One run each, so these are readings, not rates: at the default budget this task needs about 23 minutes of writing, right at the 25-minute limit, and with less thinking it is quicker but wrong. Five tasks with three runs each is still a small sample.
+One run each, so these are readings, not rates: at the default budget this task needs about 23 minutes of writing, right at the 25-minute limit, and with less thinking it is quicker but wrong.
+
+Then three runs at default settings with the time limit (commit 5cf6e12, load about 3): **2 of 3 passed**, in 16.2 and 15.4 minutes. The third had the right files when the 25 minutes ran out but had not finished, which counts as a failure. No command hung. With less else running on the Mac the model wrote at about 14 tokens a second, and those runs needed 13,000 to 21,000 tokens. Five tasks with three runs each is still a small sample.
 
 ## What it's written in
 

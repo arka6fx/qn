@@ -19,6 +19,7 @@ say(type="message_update", delta="thinking")
 say(type="tool_execution_start", toolCallId="1", toolName="bash", args={"command": "ls -la"})
 time.sleep(0.2)
 say(type="tool_execution_end", toolCallId="1", toolName="bash", isError=False)
+if "early" in prompt: open("done.txt", "w").write("ok")
 if "stall" in prompt:
     say(type="tool_execution_start", toolCallId="2", toolName="bash", args={"command": "sleep 999"})
     time.sleep(60)
@@ -86,4 +87,12 @@ test("--qn passes extra flags to qn, before the rpc ones", () => {
   const one = bench("do nothing useful", "--qn=--fast")
   assert.equal(readFileSync(join(one.kept[0], "work/args.txt"), "utf8"), "-y --fast --mode rpc --no-session")
   one.done()
+})
+
+test("a run that runs out of time fails even when the check would pass", () => {
+  const r = bench("early fix, then stall")
+  assert.match(r.out, /demo run 1\/1: FAIL \(timed out\)/)
+  assert.match(r.out, /demo +0\/1/)
+  assert.match(readFileSync(join(r.kept[0], "check.txt"), "utf8"), /^exit 0/)
+  r.done()
 })
