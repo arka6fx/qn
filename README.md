@@ -171,7 +171,7 @@ The three harder tasks (`-k 3 --timeout 1500`, local 27B model, qn 0.6.0 at comm
 | notes-api-rate-limit | 3/3 | yes | 5.6-12.6 min |
 | billing-stale-price | 3/3 | yes | 3.8-4.7 min |
 
-Seven of nine runs passed; two of three tasks passed every time. Both failures were the same task running out of time, after 22 and 28 tool calls. The bench does not keep a failed run's folder, so why those runs stalled is not known. Five tasks with three runs each is still a small sample.
+Seven of nine runs passed; two of three tasks passed every time. Both failures were the same task running out of time, after 22 and 28 tool calls. The bench kept nothing from a failed run then, so why those runs stalled is not known. It now keeps a failed run's folder, transcript and a timing log of each step in `~/.local/state/qn/bench/`. Five tasks with three runs each is still a small sample.
 
 ## What it's written in
 
