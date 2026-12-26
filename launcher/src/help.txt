@@ -36,6 +36,8 @@ Settings: ~/.config/qn/env, or the same names in the environment (a flag wins ov
   QN_REPEAT_GUARD=0  run a tool call even when it repeats the one just before
   QN_TRIM=1          near a full context, shorten the largest tool outputs first (not yet measured)
   QN_DIAGNOSE=1      after a failed command, diagnose it and retry once (not yet measured)
+  QN_CMD_TIMEOUT     seconds a command of the agent's may run when it set no limit itself
+                     (default 300; 0 = no limit)
   QN_DISCOVER=0      do not look for Ollama, LM Studio or a llama.cpp router
   QN_SPEC            speculative decoding: auto (the model's MTP head if it has one, plus n-gram),
                      none, or llama.cpp --spec-type values
